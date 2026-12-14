@@ -259,6 +259,30 @@ function RecordingSettings({ settings, updateSettings }: Pick<Props, 'settings' 
 }
 
 function AccountSettings({ me, onSignOut }: Pick<Props, 'me' | 'onSignOut'>) {
+  if (me.user.guest) return <GuestAccount onSignOut={onSignOut} />;
+  return <PasswordAccount me={me} onSignOut={onSignOut} />;
+}
+
+function GuestAccount({ onSignOut }: Pick<Props, 'onSignOut'>) {
+  return (
+    <section className="card">
+      <h2>Account</h2>
+      <p>
+        You are using VoiceSBAR as a <strong>guest</strong>. You have the same limits as other users, and this
+        browser keeps you signed in.
+      </p>
+      <p className="hint">
+        Ending the guest session deletes it, together with its vocabulary and this device's history. To keep your
+        work across devices, ask the site admin for an invite code.
+      </p>
+      <div className="toolbar">
+        <button className="btn" onClick={() => void onSignOut(true)}>End guest session</button>
+      </div>
+    </section>
+  );
+}
+
+function PasswordAccount({ me, onSignOut }: Pick<Props, 'me' | 'onSignOut'>) {
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
   const [repeat, setRepeat] = useState('');

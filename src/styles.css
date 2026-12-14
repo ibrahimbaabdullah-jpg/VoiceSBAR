@@ -511,6 +511,28 @@ textarea:focus {
   text-align: center;
   margin-top: 10px;
 }
+.guest-entry {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.guest-entry .hint {
+  margin: 0;
+}
+.or-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 6px;
+  color: var(--ink-muted);
+  font-size: 0.9em;
+}
+.or-divider::before,
+.or-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--line);
+}
 .auth-links {
   display: flex;
   flex-direction: column;

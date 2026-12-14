@@ -277,6 +277,87 @@ describe('admin controls', () => {
   });
 });
 
+describe('guest access', () => {
+  const userCount = async () => (await db.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>())!.n;
+
+  it('lets a visitor continue as a guest with the default limits', async () => {
+    await h.client().registerAdmin();
+    const status = await (await h.client().get('/api/setup-status')).json();
+    expect(status).toMatchObject({ guestsAllowed: true });
+
+    const guest = h.client();
+    const res = await guest.post('/api/auth/guest');
+    expect(res.status).toBe(201);
+    const body = (await res.json()) as { user: { username: string } };
+    expect(body).toMatchObject({ user: { role: 'user', guest: true } });
+    expect(body.user.username).toMatch(/^Guest [A-Z0-9]{4}-[A-Z0-9]{4}$/);
+    expect(guest.cookie).toMatch(/^wtc_session=/);
+
+    const me = await (await guest.get('/api/me')).json();
+    expect(me).toMatchObject({ user: { guest: true }, usage: { dayLimitSeconds: 30 * 60 } });
+    expect((await guest.put('/api/vocabulary', { terms: ['amlodipine'] })).status).toBe(200);
+    expect((await guest.get('/api/admin/users')).status).toBe(403);
+  });
+
+  it('can never sign in to a guest account with a password', async () => {
+    await h.client().registerAdmin();
+    const guest = h.client();
+    const { user } = (await (await guest.post('/api/auth/guest')).json()) as { user: { username: string } };
+    const login = await h.client().post('/api/auth/login', { username: user.username, passwordKey: pwKey('x') });
+    expect(login.status).toBe(401);
+    const change = await guest.post('/api/auth/change-password', { currentKey: pwKey('a'), newKey: pwKey('b') });
+    expect(change.status).toBe(403);
+    expect(await change.json()).toMatchObject({ error: { code: 'guest_account' } });
+  });
+
+  it('deletes the guest account when it signs out', async () => {
+    await h.client().registerAdmin();
+    const guest = h.client();
+    await guest.post('/api/auth/guest');
+    await guest.put('/api/vocabulary', { terms: ['HbA1c'] });
+    expect(await userCount()).toBe(2);
+    expect((await guest.post('/api/auth/logout')).status).toBe(200);
+    expect(guest.cookie).toBe('');
+    expect(await userCount()).toBe(1);
+    expect((await db.prepare('SELECT COUNT(*) AS n FROM vocabulary').first<{ n: number }>())!.n).toBe(0);
+  });
+
+  it('removes guests whose sessions have expired', async () => {
+    await h.client().registerAdmin();
+    await h.client().post('/api/auth/guest');
+    expect(await userCount()).toBe(2);
+    const { pruneGuests } = await import('../../server/auth');
+    await pruneGuests(db, Math.floor(h.clock.now / 1000) + 31 * 86400);
+    expect(await userCount()).toBe(1);
+  });
+
+  it('keeps guests out of password resets and the admin role', async () => {
+    const admin = h.client();
+    await admin.registerAdmin();
+    const { user } = (await (await h.client().post('/api/auth/guest')).json()) as { user: { id: number } };
+    const users = (await (await admin.get('/api/admin/users')).json()) as { users: { id: number; guest: boolean }[] };
+    expect(users.users.find((u) => u.id === user.id)).toMatchObject({ guest: true });
+    expect((await admin.post(`/api/admin/users/${user.id}/reset-code`)).status).toBe(400);
+    expect((await admin.patch(`/api/admin/users/${user.id}`, { role: 'admin' })).status).toBe(400);
+  });
+
+  it('is refused before the site is set up, when turned off, and when overused', async () => {
+    const early = await h.client().post('/api/auth/guest');
+    expect(early.status).toBe(403);
+    expect(await early.json()).toMatchObject({ error: { code: 'needs_setup' } });
+
+    await h.client().registerAdmin();
+    const off = makeHarness(db, { ALLOW_GUESTS: 'false' });
+    expect(await (await off.client().get('/api/setup-status')).json()).toMatchObject({ guestsAllowed: false });
+    const refused = await off.client().post('/api/auth/guest');
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ error: { code: 'guests_disabled' } });
+
+    for (let i = 0; i < 10; i++) expect((await h.client().post('/api/auth/guest')).status).toBe(201);
+    expect((await h.client().post('/api/auth/guest')).status).toBe(429);
+  });
+});
+
 describe('misc', () => {
   it('answers health checks and unknown routes with JSON', async () => {
     const c = h.client();

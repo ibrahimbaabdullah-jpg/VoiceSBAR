@@ -267,6 +267,7 @@ function UserRow({
         <div>
           <strong>{user.username}</strong>
           {user.role === 'admin' && <span className="badge">admin</span>}
+          {user.guest && <span className="badge muted-badge">guest</span>}
           {user.disabled && <span className="badge danger">disabled</span>}
           {!user.enhanceAllowed && <span className="badge muted-badge">AI off</span>}
           {isSelf && <span className="badge muted-badge">you</span>}
@@ -311,15 +312,19 @@ function UserRow({
           <button className="btn small" onClick={() => void onUpdate({ enhanceAllowed: !user.enhanceAllowed })}>
             {user.enhanceAllowed ? 'Turn AI off' : 'Turn AI on'}
           </button>
-          <button className="btn small" onClick={() => void onResetCode()}>Reset password</button>
+          {!user.guest && (
+            <button className="btn small" onClick={() => void onResetCode()}>Reset password</button>
+          )}
           {!isSelf && (
             <>
               <button className="btn small" onClick={() => void onUpdate({ disabled: !user.disabled })}>
                 {user.disabled ? 'Enable' : 'Disable'}
               </button>
-              <button className="btn small" onClick={() => void onUpdate({ role: user.role === 'admin' ? 'user' : 'admin' })}>
-                {user.role === 'admin' ? 'Make user' : 'Make admin'}
-              </button>
+              {!user.guest && (
+                <button className="btn small" onClick={() => void onUpdate({ role: user.role === 'admin' ? 'user' : 'admin' })}>
+                  {user.role === 'admin' ? 'Make user' : 'Make admin'}
+                </button>
+              )}
               <button className="btn small danger-outline" onClick={() => setConfirmDelete(true)}>Delete</button>
             </>
           )}

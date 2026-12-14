@@ -12,6 +12,15 @@ Admins see an extra **Admin** tab. Everything below happens there unless noted.
 
 Unused codes are listed under **Codes** and can be revoked.
 
+### Guests
+
+The sign-in page also offers **Continue as guest**. It creates a temporary account named like `Guest 7KQ2-M9XA`
+with no password and the **same default limits** as invited users; the site-wide daily and monthly budgets still
+apply to everyone. Guests appear under **People** with a *guest* badge, and you can limit, disable or delete them
+like anyone else (they cannot be made admins or given reset codes). Ending a guest session deletes the account;
+guests whose sessions have expired are removed automatically. Each network can start at most 10 guest sessions
+an hour. To make the site invite-only again, set `ALLOW_GUESTS = "false"` in `wrangler.toml` and redeploy.
+
 ## Limits and costs
 
 Each person has a **daily** and a **monthly** limit in minutes of audio. On top of that, the whole site has a

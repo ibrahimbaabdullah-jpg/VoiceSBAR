@@ -30,6 +30,7 @@ export interface Env {
   TRANSCRIBE_PER_MINUTE?: string;
   ENHANCE_DAILY_LIMIT?: string;
   ALLOW_KEYTERMS?: string;
+  ALLOW_GUESTS?: string;
   USAGE_TIME_ZONE?: string;
   SESSION_DAYS?: string;
   PRICE_AUDIO_PER_HOUR_USD?: string;
@@ -65,6 +66,7 @@ export interface Config {
   transcribePerMinute: number;
   enhanceDailyLimit: number;
   allowKeyterms: boolean;
+  allowGuests: boolean;
   timeZone: string;
   sessionSeconds: number;
   pricing: { audioPerHourUsd: number; keytermsPerHourUsd: number };
@@ -129,6 +131,7 @@ export function loadConfig(env: Env): Config {
     transcribePerMinute: Math.round(num(env.TRANSCRIBE_PER_MINUTE, 10, 1)),
     enhanceDailyLimit: Math.round(num(env.ENHANCE_DAILY_LIMIT, 200)),
     allowKeyterms: bool(env.ALLOW_KEYTERMS, true),
+    allowGuests: bool(env.ALLOW_GUESTS, true),
     timeZone: validTimeZone(env.USAGE_TIME_ZONE),
     sessionSeconds: Math.round(num(env.SESSION_DAYS, 30, 1) * 86400),
     pricing: {

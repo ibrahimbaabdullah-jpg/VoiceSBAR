@@ -45,6 +45,9 @@ MAX_UPLOAD_MB = "25"
 TRANSCRIBE_PER_MINUTE = "10"
 ENHANCE_DAILY_LIMIT = "200"
 ALLOW_KEYTERMS = "true"
+# "Continue as guest" on the sign-in page: a temporary account with no password and the same default limits as
+# invited users (the site-wide budget above still applies). Set "false" to make the site invite-only again.
+ALLOW_GUESTS = "true"
 
 # Daily limits reset at midnight in this IANA time zone, e.g. "Asia/Riyadh".
 USAGE_TIME_ZONE = "UTC"

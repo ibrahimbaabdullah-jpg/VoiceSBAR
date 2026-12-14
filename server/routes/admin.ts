@@ -97,6 +97,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>) {
         id: u.id,
         username: u.username,
         role: u.role,
+        guest: u.is_guest === 1,
         disabled: u.disabled === 1,
         enhanceAllowed: u.enhance_allowed === 1,
         dailyLimitSeconds: limits.daily,
@@ -119,6 +120,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>) {
     const me = c.get('user');
     const target = await findUserById(db, id);
     if (!target) throw new ApiError(404, 'not_found', 'User not found.');
+    if (target.is_guest && body.role === 'admin') throw badRequest('A guest cannot be made an admin.');
 
     const removesAdmin =
       target.role === 'admin' && !target.disabled && (body.disabled === true || body.role === 'user');
@@ -165,6 +167,7 @@ export function registerAdminRoutes(app: Hono<AppEnv>) {
     const db = c.env.DB;
     const target = await findUserById(db, id);
     if (!target) throw new ApiError(404, 'not_found', 'User not found.');
+    if (target.is_guest) throw badRequest('Guests have no password to reset.');
     const now = nowSec(c);
     const code = generateCode('RST');
     const expiresAt = now + 3 * 86400;

@@ -15,12 +15,19 @@ export interface UserRow {
   daily_limit_seconds: number | null;
   monthly_limit_seconds: number | null;
   enhance_allowed: number;
+  is_guest: number;
   created_at: number;
   last_login_at: number | null;
 }
 
 export function publicUser(u: UserRow): PublicUser {
-  return { id: u.id, username: u.username, role: u.role, enhanceAllowed: u.enhance_allowed === 1 };
+  return {
+    id: u.id,
+    username: u.username,
+    role: u.role,
+    enhanceAllowed: u.enhance_allowed === 1,
+    guest: u.is_guest === 1,
+  };
 }
 
 export async function findUserByName(db: D1Database, username: string): Promise<UserRow | null> {
@@ -114,6 +121,25 @@ export async function loadSessionUser(
   }
   const { token_hash: _t, expires_at: _e, last_seen_at: _l, ...user } = row;
   return { user, tokenHash };
+}
+
+/** Stored instead of a password verifier for guests, so no password can ever sign in to a guest account. */
+export const GUEST_PASSWORD_HASH = 'guest$no-password';
+
+/**
+ * Removes guest accounts that nobody can use any more: every session has expired (or was deleted) and the
+ * account is at least an hour old. Sessions and vocabulary cascade; usage rows keep counting toward site
+ * totals. Disabled guests are kept so the admin can still see them.
+ */
+export async function pruneGuests(db: D1Database, nowSec: number): Promise<void> {
+  await db
+    .prepare(
+      `DELETE FROM users
+       WHERE is_guest = 1 AND disabled = 0 AND created_at < ?1
+         AND NOT EXISTS (SELECT 1 FROM sessions s WHERE s.user_id = users.id AND s.expires_at > ?2)`,
+    )
+    .bind(nowSec - 3600, nowSec)
+    .run();
 }
 
 export function clientIp(c: Context): string {

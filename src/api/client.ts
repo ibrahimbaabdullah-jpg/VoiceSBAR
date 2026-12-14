@@ -111,6 +111,8 @@ export const api = {
     const passwordKey = await derivePasswordKey(username, password);
     return request<{ user: PublicUser }>('POST', '/api/auth/reset', { json: { code, username, passwordKey } });
   },
+  /** "Continue as guest": a temporary account with no password. Signing out deletes it. */
+  guest: () => request<{ user: PublicUser }>('POST', '/api/auth/guest'),
   async changePassword(username: string, current: string, next: string) {
     const [currentKey, newKey] = await Promise.all([
       derivePasswordKey(username, current),

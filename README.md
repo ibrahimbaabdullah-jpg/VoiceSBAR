@@ -2,7 +2,7 @@
 
 **by Ibrahim Baabdullah · Dictate nursing notes, get a source-checked SBAR handoff**
 
-🌐 **Live site: [voicesbar.pages.dev](https://voicesbar.pages.dev)** (invite-only accounts)
+🌐 **Live site: [voicesbar.pages.dev](https://voicesbar.pages.dev)** (invite-only accounts, or continue as a guest)
 
 [العربية](#نبذة-عن-المشروع) · [Tech stack](#tech-stack) · [Run it locally](#run-it-locally) · [Privacy](#privacy) · [Credits](#credits-and-licence)
 
@@ -33,7 +33,7 @@ Assessment, Recommendation), with a checklist that flags information that is mis
    any API key.
 
 The app also keeps the VoiceScribe tabs: plain dictation, a personal vocabulary for drug names and other terms,
-on-device history, settings, and an admin page with invite-only accounts and usage limits.
+on-device history, settings, and an admin page with invite-only accounts and usage limits. Visitors without an account can **Continue as guest**.
 
 A matching quote does not prove that the model interpreted it correctly. Check numbers, medications, negations
 and timings yourself.
@@ -167,7 +167,7 @@ this project is not affiliated with them or with AHRQ.
 
 <div dir="rtl" lang="ar">
 
-🌐 **الموقع المباشر: [voicesbar.pages.dev](https://voicesbar.pages.dev)** (الحسابات بدعوة فقط)
+🌐 **الموقع المباشر: [voicesbar.pages.dev](https://voicesbar.pages.dev)** (الحسابات بدعوة فقط، أو الدخول كزائر)
 
 **VoiceSBAR** أداة تعليمية بالعربية (الافتراضية) والإنجليزية: تُملي ملاحظات تمريضية عن **حالة وهمية**، فتتحوّل إلى تقرير تسليم بصيغة **SBAR**: الوضع، الخلفية، التقييم، والتوصية، مع قائمة تنبّه إلى المعلومات الناقصة أو غير المكتملة.
 

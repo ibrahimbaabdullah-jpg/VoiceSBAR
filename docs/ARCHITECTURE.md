@@ -48,7 +48,7 @@ Static files are served by Cloudflare Pages' CDN; only `/api/*` runs code.
 
 | Table | Contents |
 | --- | --- |
-| `users` | username (case-insensitive, unique), password verifier, role, disabled flag, optional personal limits, AI permission, timestamps |
+| `users` | username (case-insensitive, unique), password verifier, role, guest flag, disabled flag, optional personal limits, AI permission, timestamps |
 | `sessions` | SHA-256 hash of the session token, user, expiry, last seen |
 | `invites` | SHA-256 hash of single-use sign-up or password-reset codes, role/limits to apply, expiry, who used it |
 | `vocabulary` | up to 100 terms per user |
@@ -68,7 +68,7 @@ Static files are served by Cloudflare Pages' CDN; only `/api/*` runs code.
 - **CSRF.** Every state-changing request must carry `X-WTC-Client: web` (a custom header cross-site pages cannot send
   without a CORS preflight, which the API never approves) and, if present, an `Origin` matching the host; plus
   `SameSite=Strict` cookies.
-- **Abuse and cost control.** Invite-only sign-up; sign-in limits of 10 attempts per account and 20 per IP per
+- **Abuse and cost control.** Invite-only sign-up, plus optional guest sessions (`ALLOW_GUESTS`, at most 10 per IP per hour, default limits, deleted on sign-out); sign-in limits of 10 attempts per account and 20 per IP per
   15 minutes; registration/reset limits per IP; per-user transcription and clean-up rate limits; per-user daily and
   monthly minutes; site-wide daily and monthly budgets; maximum recording length and upload size; silent recordings
   skipped client-side; vocabulary capped at 100 terms (above that ElevenLabs bills a 20-second minimum).

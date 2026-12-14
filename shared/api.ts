@@ -7,6 +7,8 @@ export interface PublicUser {
   username: string;
   role: Role;
   enhanceAllowed: boolean;
+  /** A temporary account from "Continue as guest": no password, deleted when it signs out. */
+  guest: boolean;
 }
 
 export interface UsageSummary {
@@ -39,6 +41,8 @@ export interface MeResponse {
 export interface SetupStatus {
   needsSetup: boolean;
   setupCodeConfigured: boolean;
+  /** Whether the sign-in page offers "Continue as guest" (the ALLOW_GUESTS variable). */
+  guestsAllowed: boolean;
   version: string;
 }
 
@@ -85,6 +89,7 @@ export interface AdminUserRow {
   id: number;
   username: string;
   role: Role;
+  guest: boolean;
   disabled: boolean;
   enhanceAllowed: boolean;
   dailyLimitSeconds: number;

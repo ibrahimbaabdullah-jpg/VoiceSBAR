@@ -33,7 +33,7 @@ export function callsTo(fetchMock: ReturnType<typeof mockServer>, method: string
 }
 
 export const ME: MeResponse = {
-  user: { id: 2, username: 'sara', role: 'user', enhanceAllowed: true },
+  user: { id: 2, username: 'sara', role: 'user', enhanceAllowed: true, guest: false },
   usage: {
     daySeconds: 60,
     dayLimitSeconds: 1800,

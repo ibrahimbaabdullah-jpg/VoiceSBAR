@@ -9,6 +9,10 @@
    readable form.
 3. The first time you record, your browser asks for the microphone. Choose **Allow**.
 
+**No account?** Choose **Continue as guest** on the sign-in page. A guest has the same limits as everyone else and
+stays signed in on that browser. **Settings → End guest session** deletes the guest session, its vocabulary and
+that device's history.
+
 ## Dictating
 
 - **Hold to talk** (default): press and hold the big microphone button, or hold <kbd>Space</kbd>, while you speak.
@@ -90,6 +94,10 @@ at midnight (the time zone is shown). Ask your site admin if you need more.
 ٢. اختر اسم مستخدم وكلمة مرور (١٠ أحرف على الأقل).
 
 ٣. عند أول تسجيل سيطلب المتصفح إذن الميكروفون، اختر **السماح**.
+
+**ليس لديك حساب؟** اختر **Continue as guest** (الدخول كزائر) في صفحة تسجيل الدخول. للزائر نفس حدود الاستخدام
+لبقية المستخدمين، ويبقى مسجلًا في المتصفح نفسه. من **Settings ← End guest session** تُنهي جلسة الزائر وتُحذف
+مفرداتها وسجلّها على هذا الجهاز.
 
 ### الإملاء الصوتي
 

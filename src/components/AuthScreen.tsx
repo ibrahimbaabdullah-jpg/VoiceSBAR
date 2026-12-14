@@ -32,6 +32,7 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
   }, []);
 
   const firstRun = setup?.needsSetup ?? false;
+  const guestsAllowed = !firstRun && (setup?.guestsAllowed ?? false);
 
   const switchMode = (m: Mode) => {
     setMode(m);
@@ -57,6 +58,20 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
       if (mode === 'login') await api.login(name, password);
       else if (mode === 'register') await api.register(code.trim(), name, password);
       else await api.resetPassword(code.trim(), name, password);
+      if (window.location.hash.includes('invite=')) window.history.replaceState(null, '', window.location.pathname);
+      onSignedIn();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const continueAsGuest = async () => {
+    setError('');
+    setBusy(true);
+    try {
+      await api.guest();
       if (window.location.hash.includes('invite=')) window.history.replaceState(null, '', window.location.pathname);
       onSignedIn();
     } catch (err) {
@@ -173,6 +188,18 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
           {busy ? 'Please wait…' : mode === 'login' ? 'Sign in' : mode === 'register' ? 'Create account' : 'Set new password'}
         </button>
 
+        {guestsAllowed && mode === 'login' && (
+          <div className="guest-entry">
+            <p className="or-divider" aria-hidden="true">
+              <span>or</span>
+            </p>
+            <button type="button" className="btn block" onClick={() => void continueAsGuest()} disabled={busy}>
+              Continue as guest
+            </button>
+            <small className="hint center">No account needed. Signing out ends the guest session.</small>
+          </div>
+        )}
+
         {!firstRun && (
           <div className="auth-links">
             {mode !== 'login' && (
@@ -192,7 +219,11 @@ export function AuthScreen({ onSignedIn }: { onSignedIn: () => void }) {
             )}
           </div>
         )}
-        <p className="hint center">Accounts are by invitation only, to protect the site's transcription credits.</p>
+        <p className="hint center">
+          {guestsAllowed
+            ? 'Accounts are by invitation only. Without one, you can continue as a guest.'
+            : "Accounts are by invitation only, to protect the site's transcription credits."}
+        </p>
       </form>
     </div>
   );

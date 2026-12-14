@@ -3,6 +3,14 @@
 All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Continue as guest** on the sign-in page: a temporary account with no password and the same default limits as
+  invited users. Ending the guest session deletes it; expired guests are removed automatically. Admins see guests
+  with a badge and can turn the option off with `ALLOW_GUESTS = "false"`.
+
 ## [0.1.0] - 2026-10-16
 
 First release of VoiceScribe (originally named WhisperToCursor) as a website.

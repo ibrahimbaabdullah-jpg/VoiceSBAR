@@ -99,6 +99,45 @@ describe('signing in', () => {
     expect(new Headers((init as RequestInit).headers).get('x-wtc-client')).toBe('web');
   });
 
+  it('offers guest access next to the sign-in form', async () => {
+    let signedIn = false;
+    const fetchMock = mockServer({
+      'GET /api/me': () =>
+        signedIn
+          ? json({ ...ME, user: { ...ME.user, username: 'Guest 7KQ2-M9XA', guest: true } })
+          : json({ error: { code: 'unauthorized', message: 'x' } }, 401),
+      'GET /api/setup-status': { needsSetup: false, setupCodeConfigured: true, guestsAllowed: true, version: '0.1.0' },
+      'GET /api/vocabulary': { terms: [] },
+      'POST /api/auth/guest': () => {
+        signedIn = true;
+        return json({ user: { ...ME.user, guest: true } }, 201);
+      },
+    });
+    installFakeMedia();
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByLabelText('Username')).toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'Continue as guest' }));
+    expect(await screen.findByRole('region', { name: 'تسليم' })).toBeInTheDocument();
+    expect(callsTo(fetchMock, 'POST', '/api/auth/guest')).toHaveLength(1);
+    expect(callsTo(fetchMock, 'POST', '/api/auth/login')).toHaveLength(0);
+
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('button', { name: 'End guest session' })).toBeInTheDocument();
+    expect(screen.queryByText('Change password')).not.toBeInTheDocument();
+  });
+
+  it('hides guest access when the site turns it off', async () => {
+    mockServer({
+      'GET /api/me': () => json({ error: { code: 'unauthorized', message: 'x' } }, 401),
+      'GET /api/setup-status': { needsSetup: false, setupCodeConfigured: true, guestsAllowed: false, version: '0.1.0' },
+    });
+    render(<App />);
+    expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
+    expect(await screen.findByText(/to protect the site's transcription credits/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Continue as guest' })).not.toBeInTheDocument();
+  });
+
   it('prefills the invite code from an invite link', async () => {
     window.history.replaceState(null, '', '/#invite=WTC-ABCD-EFGH-JKMN-PQRS-TVWX');
     mockServer({
