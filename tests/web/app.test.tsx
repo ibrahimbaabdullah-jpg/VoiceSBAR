@@ -34,7 +34,7 @@ function signedInServer(extra: Record<string, unknown> = {}) {
   });
 }
 
-/** Opens the Dictate tab (Handoff is the default tab; its recorder waits for consent). */
+/** Opens the standalone Dictate tab. */
 async function renderSignedIn() {
   window.history.replaceState(null, '', '/#/dictate');
   render(<App />);
@@ -180,14 +180,41 @@ describe('signing in', () => {
   });
 });
 
+async function prepareRecorder() {
+  const mic = await renderSignedIn();
+  fireEvent.pointerDown(mic, { button: 0, isPrimary: true, pointerId: 1 });
+  fireEvent.pointerUp(mic, { button: 0, isPrimary: true, pointerId: 1 });
+  fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this training case/ }));
+  fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+  return mic;
+}
 describe('dictation', () => {
+  it('blocks the shortcut and lock button until confirmation and forgets a dismissed choice', async () => {
+    signedInServer();
+    const media = installFakeMedia();
+    await renderSignedIn();
+    fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
+    fireEvent.keyUp(document.body, { code: 'Space', key: ' ' });
+    const dialog = screen.getByRole('dialog', { name: 'Before you start' });
+    expect(dialog).toHaveTextContent('ElevenLabs');
+    expect(dialog).not.toHaveTextContent('Gemini');
+    fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this training case/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to lock' }));
+    expect(screen.getByRole('button', { name: 'Start recording' })).toBeDisabled();
+    expect(media.getUserMedia).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I confirm this training case/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start recording' }));
+    await screen.findByText('Recording locked');
+    expect(media.getUserMedia).toHaveBeenCalledTimes(1);
+  });
   it('records while held, transcribes on release, inserts and copies the text', async () => {
     const fetchMock = signedInServer();
     const media = installFakeMedia();
     const writeText = vi.fn().mockResolvedValue(undefined);
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } });
 
-    const button = await renderSignedIn();
+    const button = await prepareRecorder();
     await holdRecordButton(button);
 
     const editor = screen.getByLabelText('Your text');
@@ -220,7 +247,7 @@ describe('dictation', () => {
     let n = 0;
     signedInServer({ 'POST /api/transcribe': () => transcribeOk(n++ === 0 ? 'First part.' : 'Second part.')() });
     installFakeMedia();
-    const button = await renderSignedIn();
+    const button = await prepareRecorder();
     await holdRecordButton(button);
     await waitFor(() => expect(screen.getByLabelText('Your text')).toHaveValue('First part.'));
     await holdRecordButton(await screen.findByRole('button', { name: /^Record —/ }));
@@ -232,7 +259,7 @@ describe('dictation', () => {
   it('locks on a quick mic tap, then cancels with Escape', async () => {
     const fetchMock = signedInServer();
     installFakeMedia();
-    const button = await renderSignedIn();
+    const button = await prepareRecorder();
     await holdRecordButton(button, 0);
     expect(await screen.findByText('Recording locked')).toBeInTheDocument();
     fireEvent.keyDown(document.body, { key: 'Escape' });
@@ -243,7 +270,7 @@ describe('dictation', () => {
   it('does not upload silent recordings unless asked', async () => {
     const fetchMock = signedInServer();
     installFakeMedia({ silent: true });
-    const button = await renderSignedIn();
+    const button = await prepareRecorder();
     await holdRecordButton(button);
     expect(await screen.findByText(/didn't hear anything/)).toBeInTheDocument();
     expect(callsTo(fetchMock, 'POST', '/api/transcribe')).toHaveLength(0);
@@ -266,7 +293,7 @@ describe('dictation', () => {
       },
     });
     installFakeMedia();
-    const button = await renderSignedIn();
+    const button = await prepareRecorder();
     await holdRecordButton(button);
     expect(await screen.findByRole('alert')).toHaveTextContent(/busy.*recording is kept/);
     fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
@@ -284,7 +311,7 @@ describe('dictation', () => {
         ),
     });
     installFakeMedia();
-    await holdRecordButton(await renderSignedIn());
+    await holdRecordButton(await prepareRecorder());
     expect(await screen.findByRole('alert')).toHaveTextContent('You have used 30 of your 30 minutes');
   });
 
@@ -292,7 +319,7 @@ describe('dictation', () => {
     signedInServer();
     const media = installFakeMedia();
     media.getUserMedia.mockRejectedValueOnce(Object.assign(new Error('denied'), { name: 'NotAllowedError' }));
-    const button = await renderSignedIn();
+    const button = await prepareRecorder();
     fireEvent.pointerDown(button, { button: 0, isPrimary: true, pointerId: 1 });
     expect(await screen.findByRole('alert')).toHaveTextContent(/Microphone access is blocked/);
   });
@@ -300,7 +327,7 @@ describe('dictation', () => {
   it('supports holding the keyboard shortcut', async () => {
     const fetchMock = signedInServer();
     installFakeMedia();
-    await renderSignedIn();
+    await prepareRecorder();
     fireEvent.keyDown(document.body, { code: 'Space', key: ' ' });
     await screen.findByText(/Listening/);
     await sleep(500);
@@ -320,7 +347,7 @@ describe('dictation', () => {
   it('locks from the label, transcribes once on stop and deletes the local clip independently', async () => {
     const fetchMock = signedInServer();
     installFakeMedia();
-    await renderSignedIn();
+    await prepareRecorder();
     fireEvent.click(screen.getByRole('button', { name: 'Tap to lock' }));
     await screen.findByText('Recording locked');
     await sleep(500);
@@ -336,7 +363,7 @@ describe('dictation', () => {
   it('discards locked audio when leaving the active section', async () => {
     const fetchMock = signedInServer();
     const media = installFakeMedia();
-    await renderSignedIn();
+    await prepareRecorder();
     fireEvent.click(screen.getByRole('button', { name: 'Tap to lock' }));
     await screen.findByText('Recording locked');
     fireEvent.click(screen.getByRole('button', { name: 'History' }));
@@ -356,7 +383,7 @@ describe('dictation', () => {
         grant = () => resolve(stream);
       }),
     );
-    await renderSignedIn();
+    await prepareRecorder();
     fireEvent.click(screen.getByRole('button', { name: 'Tap to lock' }));
     fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
     grant();
@@ -367,7 +394,7 @@ describe('dictation', () => {
   it('supports tap-to-toggle mode', async () => {
     const fetchMock = signedInServer();
     installFakeMedia();
-    await renderSignedIn();
+    await prepareRecorder();
     fireEvent.click(screen.getByRole('button', { name: 'Recording options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Tap to toggle' }));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));
@@ -382,7 +409,7 @@ describe('dictation', () => {
   it('sends the AI clean-up flag when the user turns it on', async () => {
     const fetchMock = signedInServer();
     installFakeMedia();
-    const button = await renderSignedIn();
+    const button = await prepareRecorder();
     fireEvent.click(screen.getByRole('button', { name: 'Recording options' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'AI clean-up' }));
     fireEvent.click(screen.getByRole('button', { name: 'Done' }));

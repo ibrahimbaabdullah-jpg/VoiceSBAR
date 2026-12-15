@@ -974,9 +974,6 @@ blockquote :is(.ic, .lucide) {
   margin-top: 15px;
   justify-content: flex-end;
 }
-.panel.permit {
-  padding-block: 15px;
-}
 .consent {
   display: flex;
   gap: 12px;
@@ -1816,9 +1813,6 @@ html[dir='rtl'] .pitch h2 {
   footer button {
     font-size: 11.5px;
   }
-  .permit.panel {
-    padding: 13px 15px;
-  }
   .consent {
     font-size: 13px;
   }
@@ -1928,12 +1922,6 @@ html[dir='rtl'] .pitch h2 {
 @media (min-width: 901px) {
   .editor.blank textarea {
     min-height: 115px;
-  }
-  .grid:has(.permit) .col {
-    gap: 15px;
-  }
-  .permit.panel {
-    padding-block: 13px;
   }
 }
 @media (max-width: 900px) {

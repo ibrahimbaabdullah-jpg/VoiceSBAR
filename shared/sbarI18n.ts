@@ -16,15 +16,11 @@ const VOICESBAR_EN: Record<string, string> = {
   '01 · إملاء الملاحظات': '01 · Dictate notes',
   'مُملى': 'Dictated',
   'مكتوب': 'Typed',
-  'أؤكد أن الحالة وهمية وأوافق على إرسال الصوت إلى ElevenLabs والملاحظات إلى Gemini.':
-    'I confirm this case is fictional and agree to send the audio to ElevenLabs and the notes to Gemini.',
   'عرض العبارات الأصلية': 'Show source quotes',
   'VoiceSBAR · مشروع تعليمي يجمع VoiceScribe ومُلخِّص التسليم التمريضي. راجع التقرير دائمًا. هذه الأداة غير معتمدة للاستخدام السريري.':
     'VoiceSBAR · educational project combining VoiceScribe and the Nursing SBAR Handoff Summarizer. Always review the report. Not approved for clinical use.',
   // New in VoiceSBAR.
   'مُملى ثم عُدّل': 'Dictated, then edited',
-  'أكد أولًا أن الحالة وهمية وأنك توافق على الإرسال، ثم ابدأ التسجيل.':
-    'First confirm that the case is fictional and that you consent to sending it, then start recording.',
   'عند التسجيل يُرسل الصوت إلى ElevenLabs لتفريغه، وعند إنشاء التقرير تُرسل الملاحظات إلى Google Gemini. لا يحفظ هذا الموقع الصوت أو الملاحظات أو التقارير على الخادم. قد يعالج كل مزوّد المحتوى وفق شروطه.':
     'When you record, the audio is sent to ElevenLabs for transcription. When you generate a report, the notes are sent to Google Gemini. This site does not store audio, notes or reports on its server. Each provider may process content under its own terms.',
   'تم النسخ': 'Copied',

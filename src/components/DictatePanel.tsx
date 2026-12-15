@@ -1,3 +1,4 @@
+import { ConsentSheet, type ConsentAction } from './ConsentSheet';
 import {
   AudioLines,
   Mic,
@@ -50,16 +51,13 @@ export interface HandoffOptions {
   maxLength: number;
   /** Shown in place of the word and character counts. */
   meta: ReactNode;
-  controls: ReactNode;
-  actions: ReactNode;
-  consent: boolean;
+  actions: (requestReport: () => void) => ReactNode;
+  generate: (consent: boolean) => Promise<void>;
   hideHotkey: boolean;
   onWorking: (working: boolean) => void;
   disabled: boolean;
   /** Shown beside the editor label, e.g. the Dictated/Typed chip. */
   chip?: ReactNode;
-  /** Returns a message while recording is not allowed yet (no consent), otherwise null. */
-  recordBlocked: () => string | null;
   onSource: (source: 'dictated' | 'typed') => void;
 }
 
@@ -102,6 +100,9 @@ export function DictatePanel({
   const supported = recordingSupported();
   const { features } = me;
   const { language, ui } = useDisplay();
+  // HandoffPanel mounts a fresh recorder for each new case. No consent is persisted.
+  const [consent, setConsent] = useState(false);
+  const [pending, request] = useState<ConsentAction | null>(null);
   const [options, configure] = useState(false);
   const [expanded, expand] = useState(false);
   const [clip, setClip] = useState('');
@@ -170,11 +171,7 @@ export function DictatePanel({
 
   const send = useCallback(
     async (recording: Recording) => {
-      const warning = handoff?.recordBlocked();
-      if (warning) {
-        setNotice({ kind: 'warn', message: warning });
-        return;
-      }
+      if (!active || !consent) return;
       if (navigator.onLine === false) {
         setNotice({
           kind: 'error',
@@ -260,6 +257,8 @@ export function DictatePanel({
       }
     },
     [
+      active,
+      consent,
       language,
       settings.language,
       settings.removeFillers,
@@ -282,7 +281,7 @@ export function DictatePanel({
   const onFinished = useCallback(
     (recording: Recording, reason: 'stopped' | 'limit') => {
       pointer.current = null;
-      if (!active || handoff?.recordBlocked()) return;
+      if (!active || !consent) return;
       if (recording.blob.size) setClip(URL.createObjectURL(recording.blob));
       if (
         !isLocked.current &&
@@ -318,7 +317,7 @@ export function DictatePanel({
       }
       void send(recording);
     },
-    [active, handoff, settings.mode, settings.hotkey, settings.skipSilence, send, discardAction, L],
+    [active, consent, settings.mode, settings.hotkey, settings.skipSilence, send, discardAction, L],
   );
 
   const recorder = useRecorder({
@@ -334,7 +333,8 @@ export function DictatePanel({
   const working = busy || recorder.state !== 'idle';
   const onWorking = handoff?.onWorking;
   useLayoutEffect(() => onWorking?.(working), [working, onWorking]);
-  const consent = handoff?.consent ?? true;
+  if (!active && pending) request(null);
+  if (!active && !handoff && consent) setConsent(false);
   const cancel = recorder.cancel;
   useEffect(() => {
     if (active && consent) return;
@@ -346,18 +346,21 @@ export function DictatePanel({
     if (clip) setClip('');
     if (notice?.actions) setNotice(null);
   }
-  const start = (fixed: boolean) => {
+  const beginRecording = (fixed: boolean) => {
     if (!canRecord || recording) return false;
-    const blocked = handoff?.recordBlocked();
-    if (blocked) {
-      setNotice({ kind: 'warn', message: blocked });
-      return false;
-    }
     if (player.current && !player.current.paused) player.current.pause();
     setLock(fixed);
     setNotice(null);
     void recorder.start();
     return true;
+  };
+  const start = (fixed: boolean) => {
+    if (!canRecord || recording) return false;
+    if (!consent) {
+      request(fixed ? 'lock' : 'hold');
+      return false;
+    }
+    return beginRecording(fixed);
   };
   const stop = () => {
     pointer.current = null;
@@ -425,11 +428,6 @@ export function DictatePanel({
 
   const doEnhance = async () => {
     if (!text.trim()) return;
-    const blocked = handoff?.recordBlocked();
-    if (blocked) {
-      setNotice({ kind: 'warn', message: blocked });
-      return;
-    }
     setBusy(true);
     try {
       const res = await api.enhance(text);
@@ -447,6 +445,34 @@ export function DictatePanel({
       setNotice({ kind: 'error', message: err instanceof Error ? err.message : L('AI clean-up failed.') });
     } finally {
       setBusy(false);
+    }
+  };
+
+  const confirm = () => {
+    if (!active || !pending || working || handoff?.disabled) return;
+    setConsent(true);
+    request(null);
+    // A hold ends when the original pointer/key is released. Never turn it into
+    // an unattended recording while the user is interacting with the dialog.
+    switch (pending) {
+      case 'hold':
+        setNotice({
+          kind: 'info',
+          message: ui(
+            'Ready. Hold the mic to speak or tap to lock.',
+            'جاهز. اضغط مطولًا على الميكروفون للتحدث أو انقر للتثبيت.',
+          ),
+        });
+        break;
+      case 'lock':
+        beginRecording(true);
+        break;
+      case 'report':
+        void handoff?.generate(true);
+        break;
+      case 'enhance':
+        void doEnhance();
+        break;
     }
   };
 
@@ -699,7 +725,16 @@ export function DictatePanel({
             </button>
           </Sheet>
         )}
-        {handoff?.controls ?? (
+        {active && pending && (
+          <ConsentSheet
+            action={pending}
+            handoff={!!handoff}
+            enhancementAvailable={features.enhancementAvailable}
+            close={() => request(null)}
+            confirm={confirm}
+          />
+        )}
+        {!handoff && (
           <p className="info">
             {ui(
               'When you stop, audio goes to ElevenLabs for transcription. Playback is temporary on this device.',
@@ -856,7 +891,7 @@ export function DictatePanel({
               <button
                 type="button"
                 className="btn"
-                onClick={() => void doEnhance()}
+                onClick={() => (consent ? void doEnhance() : request('enhance'))}
                 disabled={!text.trim() || working || handoff?.disabled}
               >
                 {L('Improve punctuation (AI)')}
@@ -885,16 +920,17 @@ export function DictatePanel({
                   onClick={() => {
                     setUndoText(text);
                     setText('');
+                    setConsent(false);
                     caretRef.current = null;
                   }}
-                  disabled={!text}
+                  disabled={!text || working}
                 >
                   {ui('Clear', 'مسح')}
                 </button>
               </>
             )}
           </div>
-          {handoff?.actions}
+          {handoff?.actions(() => (consent ? void handoff.generate(consent) : request('report')))}
         </div>
 
         {!handoff && (

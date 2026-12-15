@@ -126,7 +126,6 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
   const [notes, setNotes] = useState({ text: '', revision: 0 });
   const nextRevision = useRef(0);
   const [source, setSource] = useState({ dictated: false, typed: false });
-  const [consent, setConsent] = useState(false);
   const [report, setReport] = useState<ShownReport | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -150,7 +149,6 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
     changeNotes('');
     setReport(null);
     setError(null);
-    setConsent(false);
     setSource({ dictated: false, typed: false });
   };
 
@@ -172,7 +170,7 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
     });
   };
 
-  const generate = async () => {
+  const generate = async (consent: boolean) => {
     // Clear prior results before every attempt so failures cannot leave a stale handoff.
     setReport(null);
     setError(null);
@@ -190,7 +188,7 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
     const switches = languageSwitches;
     setBusy(true);
     try {
-      const res = await api.sbar(notes.text, language, true);
+      const res = await api.sbar(notes.text, language, consent);
       setModel(res.model);
       if (revision === nextRevision.current) showReport();
       setReport({ data: res.report, revision, language: res.language, languageSwitches: switches, demo: false });
@@ -220,27 +218,14 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
   const frozen = busy || working;
   const handoff: HandoffOptions = {
     hideHotkey: !!shown && pane === 'report',
-    consent,
+    generate,
     disabled: busy,
     onWorking: work,
-    controls: (
-      <div className="panel permit">
-        <label className="consent" data-hotkey-pass>
-          <input
-            type="checkbox"
-            checked={consent}
-            disabled={frozen}
-            onChange={(e) => setConsent(e.target.checked)}
-          />
-          <span>{t('أؤكد أن الحالة وهمية وأوافق على إرسال الصوت إلى ElevenLabs والملاحظات إلى Gemini.')}</span>
-        </label>
-      </div>
-    ),
-    actions: (
+    actions: (requestReport) => (
       <>
         {error && <Notice kind="error">{error}</Notice>}
         {!shown && (
-          <button className="solid block" disabled={frozen || !notes.text.trim()} onClick={() => void generate()}>
+          <button className="solid block" disabled={frozen || !notes.text.trim()} onClick={requestReport}>
             <FileText size={18} />
             {busy ? t('جارٍ تنظيم الملاحظات وفحص مصادرها…') : t('إنشاء تقرير SBAR  ←')}
           </button>
@@ -278,8 +263,6 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
         {t(sourceLabel)}
       </span>
     ),
-    // Audio goes to ElevenLabs, so the fictional-case consent comes before the first recording.
-    recordBlocked: () => (consent ? null : t('أكد أولًا أن الحالة وهمية وأنك توافق على الإرسال، ثم ابدأ التسجيل.')),
     onSource: (kind) => setSource((prev) => ({ ...prev, [kind]: true })),
   };
 

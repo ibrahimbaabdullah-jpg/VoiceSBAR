@@ -16,7 +16,9 @@ that device's history.
 ## Dictating
 
 Choose **English** or **العربية** at the top. On small screens, open your initials to reach Settings.
-In **Handoff**, confirm that your case is fictional before recording. Review the notes and consent before generating a report. Use **Dictate** for standalone transcription.
+The first press of the microphone or recording shortcut opens **Before you start**. Use fictional cases only. Review the disclosure and check the box. Choose **Continue**, then press the mic to speak. If you chose **Tap to lock**, **Start recording** begins hands-free recording immediately. Closing the prompt cancels the request.
+
+When recording stops, VoiceSBAR sends audio to ElevenLabs for transcription. Generating a report sends notes to Google Gemini. Optional AI clean-up sends text to an external provider. If you start by typing, the prompt appears before you send the text. Consent resets for each new handoff and when you clear or leave standalone dictation.
 
 - **Hold to talk** (default): press and hold the big microphone button, or hold <kbd>Space</kbd>, while you speak.
   Let go to transcribe.
@@ -107,7 +109,8 @@ at midnight (the time zone is shown). Ask your site admin if you need more.
 
 - **اضغط مع الاستمرار للتحدث**: اضغط على زر الميكروفون الكبير (أو مفتاح المسافة) وتحدّث، ثم اترك الزر ليبدأ التفريغ.
 - **اضغط للتبديل**: اضغط مرة للبدء ومرة للإيقاف، وهو أسهل في الهاتف وللنصوص الطويلة.
-- في شاشة التسليم أكّد أن الحالة وهمية قبل التسجيل. استخدم شاشة الإملاء للتفريغ المستقل.
+- عند أول ضغطة على الميكروفون أو اختصار التسجيل تظهر نافذة **قبل البدء**. اقرأ تفاصيل الإرسال، وأكّد أن الحالة التدريبية وهمية ولا تتضمن بيانات مرضى حقيقيين. اضغط **متابعة** ثم اضغط على الميكروفون للتحدث. إذا اخترت **انقر للتثبيت** فاضغط **بدء التسجيل** بعد التأكيد. إغلاق النافذة يلغي الطلب.
+- يُرسل الصوت عند الإيقاف إلى ElevenLabs للتفريغ، وتُرسل الملاحظات إلى Google Gemini عند إنشاء التقرير. يرسل تحسين الترقيم الاختياري النص إلى مزوّد خارجي. إذا بدأت بالكتابة فستظهر النافذة قبل الإرسال. تتجدد الموافقة عند بدء حالة جديدة أو مسح نص الإملاء المستقل أو مغادرة قسم الإملاء.
 - اضغط **انقر للتثبيت** أو انقر الميكروفون نقرة سريعة وانتظر ظهور المؤقت. اضغط **انقر للإيقاف** لبدء التفريغ. يظل الحد الأقصى للتسجيل ساريًا.
 - لإلغاء التسجيل قبل إرساله اضغط × أو <kbd>Esc</kbd>. الانتقال إلى قسم آخر يلغي التسجيل الجاري.
 - يمكنك الاستماع إلى آخر مقطع أو حذفه دون مسح النص. يُحذف المقطع المؤقت عند استبداله أو تغيير القسم أو مسح الحالة أو الخروج أو تحديث الصفحة. من **خيارات التسجيل** يمكنك ضبط اللغة وطريقة التسجيل.

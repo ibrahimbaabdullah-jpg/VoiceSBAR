@@ -17,7 +17,8 @@ Assessment, Recommendation), with a checklist that flags information that is mis
 
 1. **Dictate.** Hold the microphone button (or the <kbd>Space</kbd> key), speak Arabic, English or both, and let go.
    For hands-free recording, tap the mic briefly or choose **Tap to lock** (انقر للتثبيت), then **Tap to stop**.
-   In Handoff, confirm the fictional-case consent first. Use **Discard** or Escape to cancel before sending.
+   The first mic press opens **Before you start**. Confirm that the case is fictional and review where the data goes.
+   Use **Discard** or Escape to cancel a recording before sending.
    Speech recognition is done by [ElevenLabs Scribe v2](https://elevenlabs.io/speech-to-text). Arabic stays in
    Arabic script and English terms stay in English; nothing is translated. An optional AI step tidies up
    punctuation and is rejected automatically if it changes any word, number or term.

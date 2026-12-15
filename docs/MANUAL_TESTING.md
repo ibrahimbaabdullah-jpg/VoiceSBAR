@@ -73,7 +73,8 @@ Also check:
 - [ ] Holding the button on a phone does not select text or open a context menu.
 - [ ] Switching tabs or apps while holding the key stops the recording (no stuck recording).
 - [ ] Airplane mode while transcribing shows the offline message and **Retry** works afterwards.
-- [ ] On both Handoff (after consent) and Dictate, tap the lock label, release, speak, stop, replay and delete the clip. Confirm that text remains. Repeat with a quick mic tap and cancel with ×. Check that cancellation sends no audio.
+- [ ] In Handoff and Dictate, press the mic and verify that an unchecked **Before you start** dialog appears before browser permissions. Check the box, dismiss the dialog and reopen it. Confirm no mic access or upload until approval. Continue, then press and hold to record. Start a new case and verify that consent resets.
+- [ ] On both Handoff and Dictate, tap the lock label, approve **Start recording**, release, speak, stop, replay and delete the clip. Confirm that text remains. Repeat with a quick mic tap and cancel with ×. Check that cancellation sends no audio.
 - [ ] A 5-minute recording stops automatically and is transcribed.
 - [ ] "Keep the microphone ready" makes the first word come through; turning it off releases the microphone indicator.
 - [ ] Add to Home Screen on iOS/Android opens the app full screen.
