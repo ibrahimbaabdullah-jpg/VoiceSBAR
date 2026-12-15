@@ -1,3 +1,4 @@
+import { useDisplay } from './Display';
 import { useEffect, useMemo, useState } from 'react';
 import type { Features } from '../../shared/api';
 import { checkKeytermList, KEYTERM_MAX_COUNT, KEYTERM_MAX_WORDS } from '../../shared/rules';
@@ -9,6 +10,8 @@ interface Props {
 }
 
 export function VocabularyPanel({ features, onSaved }: Props) {
+  const { ui } = useDisplay();
+
   const [saved, setSaved] = useState<string[] | null>(null);
   const [draft, setDraft] = useState('');
   const [status, setStatus] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
@@ -39,40 +42,67 @@ export function VocabularyPanel({ features, onSaved }: Props) {
       setSaved(res.terms);
       setDraft(res.terms.join('\n'));
       onSaved(res.terms);
-      setStatus({ kind: 'success', message: `Saved ${res.terms.length} term${res.terms.length === 1 ? '' : 's'}.` });
+      setStatus({
+        kind: 'success',
+        message: ui(
+          `Saved ${res.terms.length} term${res.terms.length === 1 ? '' : 's'}.`,
+          `تم الحفظ. عدد المصطلحات ${res.terms.length}`,
+        ),
+      });
     } catch (err) {
-      setStatus({ kind: 'error', message: err instanceof Error ? err.message : 'Could not save.' });
+      setStatus({
+        kind: 'error',
+        message: err instanceof Error ? err.message : ui('Could not save.', 'تعذّر الحفظ.'),
+      });
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <section className="card" aria-label="Vocabulary">
-      <h2>My vocabulary</h2>
+    <section className="card" aria-label={ui('Vocabulary', 'المفردات')}>
+      <h2>{ui('My vocabulary', 'مفرداتي')}</h2>
       <p>
-        Add words that speech recognition might get wrong: drug names, diseases, gene names, people, places, course
-        codes, or technical terms in English or Arabic. They are sent to ElevenLabs as <em>keyterms</em> to improve
-        recognition. One term per line, at most {KEYTERM_MAX_WORDS} words each.
+        {ui(
+          'Add words that speech recognition might get wrong: drug names, diseases, gene names, people, places, course codes, or technical terms in English or Arabic. They are sent to ElevenLabs as',
+          'أضف مصطلحات يصعب التعرّف عليها مثل أسماء الأدوية والأمراض والجينات والمصطلحات التقنية بالعربية أو الإنجليزية. تُرسل إلى ElevenLabs على شكل',
+        )}{' '}
+        <em>{ui('keyterms', 'كلمات مفتاحية')}</em>{' '}
+        {ui(
+          'to improve recognition. One term per line, at most',
+          'لتحسين الدقة. ضع مصطلحًا واحدًا في كل سطر بحد أقصى',
+        )}{' '}
+        {KEYTERM_MAX_WORDS} {ui('words each.', 'كلمات للمصطلح الواحد.')}
       </p>
       <div className="notice warn">
-        <strong>Extra cost:</strong> when your vocabulary is used, ElevenLabs charges an additional keyterm fee
+        <strong>{ui('Extra cost:', 'تكلفة إضافية')}</strong>{' '}
+        {ui(
+          'when your vocabulary is used, ElevenLabs charges an additional keyterm fee',
+          'تفرض ElevenLabs رسومًا إضافية عند استخدام مفرداتك',
+        )}
         {keytermsPerHourUsd > 0 && audioPerHourUsd > 0
-          ? ` (about $${keytermsPerHourUsd.toFixed(2)} per audio hour on top of $${audioPerHourUsd.toFixed(2)}, roughly +${surchargePct}%)`
+          ? ui(
+              ` (about $${keytermsPerHourUsd.toFixed(2)} per audio hour on top of $${audioPerHourUsd.toFixed(2)}, roughly +${surchargePct}%)`,
+              ` (${keytermsPerHourUsd.toFixed(2)} دولار إضافي لكل ساعة صوتية فوق ${audioPerHourUsd.toFixed(2)} دولار، بزيادة تقارب ${surchargePct}٪)`,
+            )
           : ''}
-        . It counts against the site's budget, not your minutes. You can switch vocabulary off at any time on the
-        Dictate page or in Settings.
-        {!features.keytermsAvailable && ' Vocabulary is currently disabled by the site admin.'}
+        {ui(
+          ". It counts against the site's budget, not your minutes. You can switch vocabulary off at any time on the Dictate page or in Settings.",
+          '. تُخصم من ميزانية الموقع ولا تؤثر على رصيد دقائقك. يمكنك إيقاف الميزة من خيارات التسجيل أو الإعدادات.',
+        )}
+        {!features.keytermsAvailable &&
+          ui(' Vocabulary is currently disabled by the site admin.', ' عطّل المشرف ميزة المفردات حاليًا.')}
       </div>
       {loadError ? (
         <p className="notice error">{loadError}</p>
       ) : saved === null ? (
-        <p className="muted">Loading…</p>
+        <p className="muted">{ui('Loading…', 'جارٍ التحميل…')}</p>
       ) : (
         <>
           <label className="field">
             <span>
-              Terms ({check.terms.length}/{KEYTERM_MAX_COUNT})
+              {ui('Terms (', 'المصطلحات (')}
+              {check.terms.length}/{KEYTERM_MAX_COUNT})
             </span>
             <textarea
               className="vocab-input"
@@ -98,12 +128,16 @@ export function VocabularyPanel({ features, onSaved }: Props) {
           )}
           {status && <p className={`notice ${status.kind}`}>{status.message}</p>}
           <div className="toolbar">
-            <button className="btn primary" onClick={() => void save()} disabled={!dirty || saving || check.errors.length > 0}>
-              {saving ? 'Saving…' : 'Save vocabulary'}
+            <button
+              className="btn primary"
+              onClick={() => void save()}
+              disabled={!dirty || saving || check.errors.length > 0}
+            >
+              {saving ? ui('Saving…', 'جارٍ الحفظ…') : ui('Save vocabulary', 'حفظ المفردات')}
             </button>
             {dirty && (
               <button className="btn ghost" onClick={() => setDraft(saved.join('\n'))}>
-                Discard changes
+                {ui('Discard changes', 'تجاهل التغييرات')}
               </button>
             )}
           </div>

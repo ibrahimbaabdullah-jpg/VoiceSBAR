@@ -1,6 +1,6 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '../../src/App';
 import { callsTo, installFakeMedia, json, ME, mockServer, sleep, type FakeRequest } from './fakes';
 
@@ -42,12 +42,15 @@ async function renderSignedIn() {
 }
 
 async function holdRecordButton(button: HTMLElement, ms = 500) {
-  fireEvent.pointerDown(button, { button: 0, pointerId: 1 });
+  fireEvent.pointerDown(button, { button: 0, isPrimary: true, pointerId: 1 });
   await screen.findByText(/Listening/);
   await sleep(ms);
-  fireEvent.pointerUp(button, { button: 0, pointerId: 1 });
+  fireEvent.pointerUp(button, { button: 0, isPrimary: true, pointerId: 1 });
 }
 
+beforeEach(() => {
+  localStorage.setItem('vsbar.handoffLanguage.v1', '"en"');
+});
 describe('signing in', () => {
   it('shows the sign-in form when there is no session', async () => {
     mockServer({
@@ -57,7 +60,7 @@ describe('signing in', () => {
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
     expect(screen.getByText(/invitation only/)).toBeInTheDocument();
-    expect(document.querySelector('.brand-name')).toHaveTextContent('VoiceSBAR');
+    expect(document.querySelector('.brand')).toHaveTextContent('VoiceSBAR');
     expect(screen.getByText('by Ibrahim Baabdullah')).toBeInTheDocument();
     expect(screen.queryByText('Dictated SBAR handoffs')).not.toBeInTheDocument();
   });
@@ -90,7 +93,7 @@ describe('signing in', () => {
     await user.type(screen.getByLabelText('Password'), 'my secret password');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     // Signed in: the app opens on the Handoff tab, in Arabic by default.
-    expect(await screen.findByRole('region', { name: 'تسليم' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Handoff' })).toBeInTheDocument();
 
     const [, init] = callsTo(fetchMock, 'POST', '/api/auth/login')[0]!;
     const body = JSON.parse((init as RequestInit).body as string);
@@ -106,7 +109,12 @@ describe('signing in', () => {
         signedIn
           ? json({ ...ME, user: { ...ME.user, username: 'Guest 7KQ2-M9XA', guest: true } })
           : json({ error: { code: 'unauthorized', message: 'x' } }, 401),
-      'GET /api/setup-status': { needsSetup: false, setupCodeConfigured: true, guestsAllowed: true, version: '0.1.0' },
+      'GET /api/setup-status': {
+        needsSetup: false,
+        setupCodeConfigured: true,
+        guestsAllowed: true,
+        version: '0.1.0',
+      },
       'GET /api/vocabulary': { terms: [] },
       'POST /api/auth/guest': () => {
         signedIn = true;
@@ -118,7 +126,7 @@ describe('signing in', () => {
     render(<App />);
     expect(await screen.findByLabelText('Username')).toBeInTheDocument();
     await user.click(await screen.findByRole('button', { name: 'Continue as guest' }));
-    expect(await screen.findByRole('region', { name: 'تسليم' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Handoff' })).toBeInTheDocument();
     expect(callsTo(fetchMock, 'POST', '/api/auth/guest')).toHaveLength(1);
     expect(callsTo(fetchMock, 'POST', '/api/auth/login')).toHaveLength(0);
 
@@ -130,7 +138,12 @@ describe('signing in', () => {
   it('hides guest access when the site turns it off', async () => {
     mockServer({
       'GET /api/me': () => json({ error: { code: 'unauthorized', message: 'x' } }, 401),
-      'GET /api/setup-status': { needsSetup: false, setupCodeConfigured: true, guestsAllowed: false, version: '0.1.0' },
+      'GET /api/setup-status': {
+        needsSetup: false,
+        setupCodeConfigured: true,
+        guestsAllowed: false,
+        version: '0.1.0',
+      },
     });
     render(<App />);
     expect(await screen.findByRole('heading', { name: 'Sign in' })).toBeInTheDocument();
@@ -200,7 +213,7 @@ describe('dictation', () => {
     // The header shows the product brand.
     expect(screen.getByText('by Ibrahim Baabdullah')).toBeInTheDocument();
     // Usage in the header is updated from the response.
-    expect(screen.getByText('1.1/30')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /1.1\/30/ })).toBeInTheDocument();
   });
 
   it('appends later dictations with a space', async () => {
@@ -216,12 +229,14 @@ describe('dictation', () => {
     expect(screen.getByLabelText('Your text')).toHaveValue('First part.');
   });
 
-  it('ignores accidental taps in hold-to-talk mode', async () => {
+  it('locks on a quick mic tap, then cancels with Escape', async () => {
     const fetchMock = signedInServer();
     installFakeMedia();
     const button = await renderSignedIn();
     await holdRecordButton(button, 0);
-    expect(await screen.findByText(/Keep holding the button/)).toBeInTheDocument();
+    expect(await screen.findByText('Recording locked')).toBeInTheDocument();
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(await screen.findByText(/Recording discarded/)).toBeInTheDocument();
     expect(callsTo(fetchMock, 'POST', '/api/transcribe')).toHaveLength(0);
   });
 
@@ -263,7 +278,10 @@ describe('dictation', () => {
   it('explains when the daily limit is reached', async () => {
     signedInServer({
       'POST /api/transcribe': () =>
-        json({ error: { code: 'daily_quota_exceeded', message: 'You have used 30 of your 30 minutes for today.' } }, 429),
+        json(
+          { error: { code: 'daily_quota_exceeded', message: 'You have used 30 of your 30 minutes for today.' } },
+          429,
+        ),
     });
     installFakeMedia();
     await holdRecordButton(await renderSignedIn());
@@ -275,7 +293,7 @@ describe('dictation', () => {
     const media = installFakeMedia();
     media.getUserMedia.mockRejectedValueOnce(Object.assign(new Error('denied'), { name: 'NotAllowedError' }));
     const button = await renderSignedIn();
-    fireEvent.pointerDown(button, { button: 0, pointerId: 1 });
+    fireEvent.pointerDown(button, { button: 0, isPrimary: true, pointerId: 1 });
     expect(await screen.findByRole('alert')).toHaveTextContent(/Microphone access is blocked/);
   });
 
@@ -299,11 +317,60 @@ describe('dictation', () => {
     expect(media.getUserMedia).not.toHaveBeenCalled();
   });
 
+  it('locks from the label, transcribes once on stop and deletes the local clip independently', async () => {
+    const fetchMock = signedInServer();
+    installFakeMedia();
+    await renderSignedIn();
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to lock' }));
+    await screen.findByText('Recording locked');
+    await sleep(500);
+    expect(callsTo(fetchMock, 'POST', '/api/transcribe')).toHaveLength(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to stop' }));
+    await waitFor(() => expect(screen.getByLabelText('Your text')).toHaveValue(TRANSCRIPT));
+    expect(callsTo(fetchMock, 'POST', '/api/transcribe')).toHaveLength(1);
+    expect(document.querySelector('audio')).toHaveAttribute('controls');
+    fireEvent.click(screen.getByRole('button', { name: 'Delete recording' }));
+    expect(document.querySelector('audio')).toBeNull();
+    expect(screen.getByLabelText('Your text')).toHaveValue(TRANSCRIPT);
+  });
+  it('discards locked audio when leaving the active section', async () => {
+    const fetchMock = signedInServer();
+    const media = installFakeMedia();
+    await renderSignedIn();
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to lock' }));
+    await screen.findByText('Recording locked');
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    await waitFor(() => expect(media.trackStop).toHaveBeenCalled());
+    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }));
+    expect(screen.queryByText('Recording locked')).not.toBeInTheDocument();
+    expect(document.querySelector('audio')).toBeNull();
+    expect(callsTo(fetchMock, 'POST', '/api/transcribe')).toHaveLength(0);
+  });
+  it('releases a late microphone grant after lock is cancelled', async () => {
+    const fetchMock = signedInServer();
+    const media = installFakeMedia();
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    let grant!: () => void;
+    media.getUserMedia.mockReturnValueOnce(
+      new Promise((resolve) => {
+        grant = () => resolve(stream);
+      }),
+    );
+    await renderSignedIn();
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to lock' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }));
+    grant();
+    await waitFor(() => expect(media.trackStop).toHaveBeenCalled());
+    expect(screen.getByText('Ready')).toBeInTheDocument();
+    expect(callsTo(fetchMock, 'POST', '/api/transcribe')).toHaveLength(0);
+  });
   it('supports tap-to-toggle mode', async () => {
     const fetchMock = signedInServer();
     installFakeMedia();
     await renderSignedIn();
+    fireEvent.click(screen.getByRole('button', { name: 'Recording options' }));
     fireEvent.click(screen.getByRole('button', { name: 'Tap to toggle' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     const button = screen.getByRole('button', { name: 'Record — tap to start' });
     fireEvent.click(button);
     await screen.findByText(/Listening/);
@@ -316,7 +383,9 @@ describe('dictation', () => {
     const fetchMock = signedInServer();
     installFakeMedia();
     const button = await renderSignedIn();
+    fireEvent.click(screen.getByRole('button', { name: 'Recording options' }));
     fireEvent.click(screen.getByRole('checkbox', { name: 'AI clean-up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Done' }));
     await holdRecordButton(button);
     await waitFor(() => expect(callsTo(fetchMock, 'POST', '/api/transcribe')).toHaveLength(1));
     const url = new URL(String(callsTo(fetchMock, 'POST', '/api/transcribe')[0]![0]), 'http://localhost');
@@ -376,7 +445,15 @@ describe('other pages', () => {
     localStorage.setItem(
       'wtc.history.v1.sara',
       JSON.stringify([
-        { id: 'a', createdAt: Date.now(), text: 'نص قديم', rawText: 'نص قديم', languageCode: 'ar', durationSeconds: 2, enhanced: false },
+        {
+          id: 'a',
+          createdAt: Date.now(),
+          text: 'نص قديم',
+          rawText: 'نص قديم',
+          languageCode: 'ar',
+          durationSeconds: 2,
+          enhanced: false,
+        },
       ]),
     );
     signedInServer();
@@ -405,9 +482,19 @@ describe('other pages', () => {
       'GET /api/me': admin,
       'GET /api/vocabulary': { terms: [] },
       'GET /api/admin/overview': {
-        day: '2026-10-16', month: '2026-10', timeZone: 'UTC', dayAudioSeconds: 120, monthAudioSeconds: 3600,
-        monthKeytermSeconds: 0, dayRequests: 3, dayErrors: 0, monthEnhanceRequests: 0, globalDailyLimitSeconds: 10800,
-        globalMonthlyLimitSeconds: 90000, estimatedMonthCostUsd: 0.22, users: 1,
+        day: '2026-10-16',
+        month: '2026-10',
+        timeZone: 'UTC',
+        dayAudioSeconds: 120,
+        monthAudioSeconds: 3600,
+        monthKeytermSeconds: 0,
+        dayRequests: 3,
+        dayErrors: 0,
+        monthEnhanceRequests: 0,
+        globalDailyLimitSeconds: 10800,
+        globalMonthlyLimitSeconds: 90000,
+        estimatedMonthCostUsd: 0.22,
+        users: 1,
         providers: { elevenlabsConfigured: true, enhancementConfigured: false, enhanceModel: 'gpt-6-luna' },
       },
       'GET /api/admin/users': { users: [] },

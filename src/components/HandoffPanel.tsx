@@ -21,7 +21,22 @@ import { api } from '../api/client';
 import { copyText } from '../lib/clipboard';
 import type { Settings } from '../lib/settings';
 import { downloadFile, printDocument, reportText } from '../lib/sbarExport';
-import { readJson, writeJson } from '../lib/storage';
+import { useDisplay, Heading, Sheet } from './Display';
+import {
+  FileText,
+  ClipboardList,
+  Mic,
+  BookOpen,
+  Plus,
+  Copy,
+  Download,
+  ChevronDown,
+  ListChecks,
+  TriangleAlert,
+  ChevronRight,
+  Printer,
+  Trash2,
+} from 'lucide-react';
 import { DictatePanel, type HandoffOptions } from './DictatePanel';
 
 interface Props {
@@ -42,7 +57,6 @@ interface ShownReport {
   demo: boolean;
 }
 
-const LANGUAGE_KEY = 'vsbar.handoffLanguage.v1';
 const STATUS_GLYPH: Record<CheckStatus, string> = { documented: '✓', partial: '◐', missing: '○', unclear: '?' };
 
 function Notice({ kind, children }: { kind: 'info' | 'success' | 'warn' | 'error'; children: ReactNode }) {
@@ -61,7 +75,15 @@ function StatusBadge({ status, language }: { status: CheckStatus; language: Sbar
   );
 }
 
-function ChecklistRows({ rows, language, showEvidence }: { rows: ChecklistRow[]; language: SbarLanguage; showEvidence: boolean }) {
+function ChecklistRows({
+  rows,
+  language,
+  showEvidence,
+}: {
+  rows: ChecklistRow[];
+  language: SbarLanguage;
+  showEvidence: boolean;
+}) {
   return (
     <ul className="check-list">
       {rows.map((row) => (
@@ -91,13 +113,17 @@ const MicGlyph = () => (
  * report against its source quotes. Any change to the notes or the language hides the report.
  */
 export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, onUsage, active }: Props) {
-  const [language, setLanguageState] = useState<SbarLanguage>(() =>
-    readJson<string>(LANGUAGE_KEY, 'ar') === 'en' ? 'en' : 'ar',
-  );
+  const { ui, language, switches: languageSwitches } = useDisplay();
+  const [modal, open] = useState<'check' | 'gaps' | 'export' | 'replace' | null>(null);
+  const [pane, select] = useState('notes');
+  const [working, work] = useState(false);
+  const [caseId, newCase] = useState(0);
+  const showReport = () => {
+    select('report');
+    if (window.innerWidth <= 900) document.documentElement.scrollTo?.(0, 0);
+  };
   const t = useCallback((text: string) => tr(text, language), [language]);
   const [notes, setNotes] = useState({ text: '', revision: 0 });
-  // Switching back to the report's language does not bring the old report back.
-  const [languageSwitches, setLanguageSwitches] = useState(0);
   const nextRevision = useRef(0);
   const [source, setSource] = useState({ dictated: false, typed: false });
   const [consent, setConsent] = useState(false);
@@ -115,14 +141,12 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
     setCopyState('idle');
   }, []);
 
-  const setLanguage = (next: SbarLanguage) => {
-    if (next === language) return;
-    setLanguageState(next);
-    setLanguageSwitches((n) => n + 1);
-    writeJson(LANGUAGE_KEY, next);
-  };
-
   const reset = () => {
+    setModel(null);
+    newCase((v) => v + 1);
+    open(null);
+    select('notes');
+    setShowEvidence(false);
     changeNotes('');
     setReport(null);
     setError(null);
@@ -138,7 +162,14 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
 
   const previewExample = () => {
     loadExample();
-    setReport({ data: sampleReport(language), revision: nextRevision.current, language, languageSwitches, demo: true });
+    showReport();
+    setReport({
+      data: sampleReport(language),
+      revision: nextRevision.current,
+      language,
+      languageSwitches,
+      demo: true,
+    });
   };
 
   const generate = async () => {
@@ -161,6 +192,7 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
     try {
       const res = await api.sbar(notes.text, language, true);
       setModel(res.model);
+      if (revision === nextRevision.current) showReport();
       setReport({ data: res.report, revision, language: res.language, languageSwitches: switches, demo: false });
     } catch (err) {
       // Server messages are already in the selected language and never contain notes or keys.
@@ -172,7 +204,9 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
 
   const notesChanged = report !== null && report.revision !== notes.revision;
   const languageChanged =
-    report !== null && !notesChanged && (report.language !== language || report.languageSwitches !== languageSwitches);
+    report !== null &&
+    !notesChanged &&
+    (report.language !== language || report.languageSwitches !== languageSwitches);
   const shown = report && !notesChanged && !languageChanged ? report : null;
   const text = useMemo(() => (shown ? reportText(shown.data, shown.demo, shown.language) : ''), [shown]);
 
@@ -181,18 +215,63 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
     setCopyState(method === 'failed' ? 'failed' : 'copied');
   };
 
-  const sourceLabel = source.dictated && source.typed ? 'مُملى ثم عُدّل' : source.dictated ? 'مُملى' : source.typed ? 'مكتوب' : null;
+  const sourceLabel =
+    source.dictated && source.typed ? 'مُملى ثم عُدّل' : source.dictated ? 'مُملى' : source.typed ? 'مكتوب' : null;
+  const frozen = busy || working;
   const handoff: HandoffOptions = {
-    language,
+    hideHotkey: !!shown && pane === 'report',
+    consent,
+    disabled: busy,
+    onWorking: work,
+    controls: (
+      <div className="panel permit">
+        <label className="consent" data-hotkey-pass>
+          <input
+            type="checkbox"
+            checked={consent}
+            disabled={frozen}
+            onChange={(e) => setConsent(e.target.checked)}
+          />
+          <span>{t('أؤكد أن الحالة وهمية وأوافق على إرسال الصوت إلى ElevenLabs والملاحظات إلى Gemini.')}</span>
+        </label>
+      </div>
+    ),
+    actions: (
+      <>
+        {error && <Notice kind="error">{error}</Notice>}
+        {!shown && (
+          <button className="solid block" disabled={frozen || !notes.text.trim()} onClick={() => void generate()}>
+            <FileText size={18} />
+            {busy ? t('جارٍ تنظيم الملاحظات وفحص مصادرها…') : t('إنشاء تقرير SBAR  ←')}
+          </button>
+        )}
+      </>
+    ),
     sectionLabel: t('01 · إملاء الملاحظات'),
     editorId: 'handoff-notes',
     label: t('ملاحظات الحالة الوهمية'),
-    placeholder: t('مثال: حالة وهمية، العمر 65 سنة، سبب الدخول...\nالساعة... الضغط... النبض... الحساسية...\nالخطة الموثقة للوردية التالية...'),
+    placeholder: t(
+      'مثال: حالة وهمية، العمر 65 سنة، سبب الدخول...\nالساعة... الضغط... النبض... الحساسية...\nالخطة الموثقة للوردية التالية...',
+    ),
     maxLength: MAX_NOTES,
-    meta: format(t('{count:,} / {maximum:,} حرف · لا تضف معلومات تعريفية حقيقية'), {
-      count: [...notes.text].length,
-      maximum: MAX_NOTES,
-    }),
+    meta: (
+      <>
+        <span>
+          <bdi dir="ltr">{[...notes.text].length} / 6,000</bdi> {ui('characters', 'حرف')}
+        </span>
+        {!notes.text ? (
+          <button disabled={frozen} onClick={loadExample}>
+            <BookOpen size={16} />
+            {t('إدراج حالة وهمية')}
+          </button>
+        ) : (
+          <button disabled={frozen} onClick={reset}>
+            <Trash2 size={16} />
+            {t('مسح الحالة والتقرير')}
+          </button>
+        )}
+      </>
+    ),
     chip: notes.text && sourceLabel && (
       <span className={`source-chip ${source.dictated ? 'dictated' : 'typed'}`}>
         {source.dictated && <MicGlyph />}
@@ -204,232 +283,262 @@ export function HandoffPanel({ me, settings, updateSettings, vocabularyCount, on
     onSource: (kind) => setSource((prev) => ({ ...prev, [kind]: true })),
   };
 
-  const step = shown ? 2 : notes.text.trim() ? 1 : 0;
-  const steps = ['أملِ حالة وهمية', 'نظّمها مع Gemini', 'راجع وسلّم'];
-  const dir = language === 'ar' ? 'rtl' : 'ltr';
   const missing = shown ? missingItems(shown.data) : [];
-
+  const dir = language === 'ar' ? 'rtl' : 'ltr';
+  const check = ui('Review checklist', 'قائمة المراجعة');
+  const reportHeading = ui('SBAR report', 'تقرير SBAR');
+  const title = ui('Nursing handoff', 'التسليم التمريضي');
+  const displayPane = shown ? pane : 'notes';
+  const preview = () => {
+    if (notes.text && notes.text !== sampleNotes(language)) open('replace');
+    else previewExample();
+  };
+  const previewMessage = t('معاينة تعليمية ثابتة للحالة المرفقة — لم يتم استدعاء Gemini.');
+  const verified = t('تم تنظيم الملاحظات باستخدام Gemini. راجع المحتوى مقابل المصدر.');
   return (
     <section className="handoff" dir={dir} lang={language} aria-label={t('تسليم')}>
-      <div className="handoff-top">
-        <div className="hero">
-          <div className="eyebrow">{t('مِن الملاحظات المنطوقة إلى تسليم أوضح')}</div>
-          <h1 className="display">{t('مُلخِّص التسليم التمريضي بالصوت')}</h1>
-          <p className="lead">
-            {t('اضغط مطولًا على الميكروفون وقل ملاحظاتك كما هي، بالعربية أو الإنجليزية أو كلتيهما. حوّلها إلى تقرير SBAR منظم، راجع التفاصيل التي تحتاج إكمالًا، ثم انسخ التقرير أو اطبعه.')}
-          </p>
-        </div>
-        <div className="segmented" role="group" aria-label="اللغة / Language">
-          {(['ar', 'en'] as const).map((value) => (
-            <button
-              key={value}
-              type="button"
-              lang={value}
-              className={language === value ? 'on' : ''}
-              aria-pressed={language === value}
-              onClick={() => setLanguage(value)}
-            >
-              {value === 'ar' ? 'العربية' : 'English'}
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <ol className="steps">
-        {steps.map((label, i) => (
-          <li key={label} className="step" data-state={i < step ? 'done' : i === step ? 'current' : 'todo'} data-stage={i === 0 ? 'voice' : 'handoff'}>
-            <span className="step-num">{i + 1}</span>
-            {t(label)}
-          </li>
-        ))}
-      </ol>
-
-      <Notice kind="info">
-        {t('للتعلّم بالحالات الوهمية فقط. لا تُدخل أسماء أو بيانات مرضى حقيقيين. التقرير مسودة للمراجعة وليس قرارًا سريريًا.')}
-      </Notice>
-
-      <details className="privacy">
-        <summary>{t('إعدادات الاتصال والخصوصية')}</summary>
-        <p className="hint">
-          {t('عند التسجيل يُرسل الصوت إلى ElevenLabs لتفريغه، وعند إنشاء التقرير تُرسل الملاحظات إلى Google Gemini. لا يحفظ هذا الموقع الصوت أو الملاحظات أو التقارير على الخادم. قد يعالج كل مزوّد المحتوى وفق شروطه.')}
-        </p>
-        <p className="hint">{t('لا تحفظ ملاحظات التسليم في السجل.')}</p>
-        {model && (
-          <p className="hint">
-            {format(t('النموذج: {model} · تتغير الحصة المجانية حسب حساب Google؛ لا يفعّل التطبيق فوترة مدفوعة.'), { model })}
-          </p>
+      <Heading title={title} usage={me.usage}>
+        {shown ? (
+          <button className="solid" disabled={frozen} onClick={reset}>
+            <Plus size={18} />
+            {ui('New handoff', 'تسليم جديد')}
+          </button>
+        ) : (
+          <button className="solid" disabled={frozen} onClick={preview}>
+            <BookOpen size={18} />
+            {t('معاينة مثال جاهز')}
+          </button>
         )}
-      </details>
-
-      <div className="handoff-grid">
-        <div className="stack">
-          <div className="panel-head">
-            <h2 className="section-title">{t('01 · إملاء الملاحظات')}</h2>
-            <p className="hint">{t('العربية أو الإنجليزية، مختصرة أو غير مرتبة — المهم أن تكون الحالة وهمية.')}</p>
-          </div>
-
-          <label className="consent" data-hotkey-pass>
-            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-            <span>{t('أؤكد أن الحالة وهمية وأوافق على إرسال الصوت إلى ElevenLabs والملاحظات إلى Gemini.')}</span>
-          </label>
-
-          <DictatePanel
-            me={me}
-            settings={settings}
-            updateSettings={updateSettings}
-            text={notes.text}
-            setText={changeNotes}
-            vocabularyCount={vocabularyCount}
-            onUsage={onUsage}
-            // Handoff notes stay in memory only; they are never written to the History tab.
-            onTranscribed={() => undefined}
-            active={active}
-            handoff={handoff}
-          />
-
-          {error && <Notice kind="error">{error}</Notice>}
+      </Heading>
+      <div className="mobile-tabs">
+        {['notes', 'report'].map((k, i) => (
           <button
-            type="button"
-            className="btn primary big block"
-            onClick={() => void generate()}
-            disabled={busy || !notes.text.trim()}
-            aria-busy={busy}
+            key={k}
+            className={displayPane === k ? 'active' : ''}
+            disabled={i === 1 && (!shown || working)}
+            aria-pressed={displayPane === k}
+            onClick={() => select(k)}
           >
-            {busy ? t('جارٍ تنظيم الملاحظات وفحص مصادرها…') : t('إنشاء تقرير SBAR  ←')}
+            {i ? <FileText size={17} /> : <Mic size={17} />}
+            {i ? reportHeading : ui('Case notes', 'ملاحظات الحالة')}
+            {!!i && !!missing.length && <b>{missing.length}</b>}
           </button>
-          <div className="two">
-            <button type="button" className="btn block" onClick={loadExample} disabled={busy}>
-              {t('إدراج حالة وهمية')}
-            </button>
-            <button type="button" className="btn block" onClick={previewExample} disabled={busy}>
-              {t('معاينة مثال جاهز')}
-            </button>
-          </div>
-          <button type="button" className="btn danger-outline block" onClick={reset} disabled={busy}>
-            {t('مسح الحالة والتقرير')}
-          </button>
-        </div>
-
-        <div className="stack" aria-live="polite">
-          <div className="panel-head between">
-            <div>
-              <h2 className="section-title">{t('02 · تقرير التسليم')}</h2>
-              <p className="hint">{t('الوضع · الخلفية · التقييم · التوصية')}</p>
-            </div>
+        ))}
+      </div>
+      {notesChanged && (
+        <Notice kind="warn">{t('تغيّرت الملاحظات. أعد إنشاء التقرير لعرض نسخة تطابق النص الحالي.')}</Notice>
+      )}
+      {languageChanged && (
+        <Notice kind="warn">
+          {t('تغيّرت اللغة. أعد إنشاء التقرير باللغة المختارة، أو افتح معاينة المثال الجاهز.')}
+        </Notice>
+      )}
+      <div className={'grid pane-' + displayPane}>
+        <DictatePanel
+          key={caseId}
+          me={me}
+          settings={settings}
+          updateSettings={updateSettings}
+          text={notes.text}
+          setText={changeNotes}
+          vocabularyCount={vocabularyCount}
+          onUsage={onUsage}
+          onTranscribed={() => undefined}
+          active={active}
+          handoff={handoff}
+        />
+        <section className="panel report">
+          <div className="row reporthead">
+            <h2>
+              <FileText size={22} />
+              {reportHeading}
+              {shown && <span className="badge">{shown.demo ? ui('Example', 'مثال') : ui('Draft', 'مسودة')}</span>}
+            </h2>
             {shown && (
-              <label className="consent compact" data-hotkey-pass>
-                <input type="checkbox" checked={showEvidence} onChange={(e) => setShowEvidence(e.target.checked)} />
-                <span>{t('عرض العبارات الأصلية')}</span>
+              <label className="switch">
+                <input
+                  type="checkbox"
+                  checked={showEvidence}
+                  onChange={(e) => setShowEvidence(e.target.checked)}
+                />
+                {t('عرض العبارات الأصلية')}
               </label>
             )}
           </div>
-
-          {notesChanged && <Notice kind="warn">{t('تغيّرت الملاحظات. أعد إنشاء التقرير لعرض نسخة تطابق النص الحالي.')}</Notice>}
-          {languageChanged && (
-            <Notice kind="warn">{t('تغيّرت اللغة. أعد إنشاء التقرير باللغة المختارة، أو افتح معاينة المثال الجاهز.')}</Notice>
-          )}
-
           {shown ? (
             <>
-              {shown.demo ? (
-                <Notice kind="info">{t('معاينة تعليمية ثابتة للحالة المرفقة — لم يتم استدعاء Gemini.')}</Notice>
-              ) : (
-                <Notice kind="success">{t('تم تنظيم الملاحظات باستخدام Gemini. راجع المحتوى مقابل المصدر.')}</Notice>
-              )}
-              {SECTION_KEYS.map((key) => {
-                const [letter, title, hint] = SECTIONS[key];
-                const items = shown.data[key];
-                return (
-                  <article key={key} className="card sbar-card" aria-labelledby={`sbar-${key}`}>
-                    <div className="sbar-head">
-                      <span className="sbar-letter" aria-hidden="true">{letter}</span>
-                      <div>
-                        <h3 id={`sbar-${key}`} className="section-title">{t(title)}</h3>
-                        <span className="caption">{t(hint)}</span>
-                      </div>
-                    </div>
-                    {items.length ? (
-                      <ul className="sbar-list">
-                        {items.map((item, i) => (
-                          <li key={i} className="sbar-item">
-                            <p>{item.text}</p>
-                            {showEvidence && <q className="evidence">{item.evidence}</q>}
-                          </li>
-                        ))}
-                      </ul>
-                    ) : (
-                      <p className="sbar-empty">{t('غير مذكور في الملاحظات.')}</p>
-                    )}
-                  </article>
-                );
-              })}
-
-              <h3 className="section-title">{t('معلومات ناقصة أو تحتاج توضيحًا')}</h3>
+              <p className="report-disclaimer" role="status">
+                {shown.demo ? previewMessage : verified}
+              </p>
               {missing.length ? (
-                <div className="card">
-                  <ChecklistRows rows={missing} language={language} showEvidence />
-                </div>
+                <button className="warning" onClick={() => open('gaps')}>
+                  <TriangleAlert className="ic" size={19} />
+                  <strong>
+                    {ui(
+                      missing.length === 1 ? '1 item to review' : missing.length + ' items to review',
+                      'للمراجعة (' + missing.length + ')',
+                    )}
+                  </strong>
+                  <span>{missing.map((row) => t(CHECKS[row.category])).join(ui(', ', '، '))}</span>
+                  <ChevronRight className="ic forward" size={16} />
+                </button>
               ) : (
-                <Notice kind="info">{t('لم يرصد الفحص الآلي نقصًا في قائمته المحدودة؛ هذا لا يؤكد اكتمال التسليم.')}</Notice>
+                <Notice kind="info">
+                  {t('لم يرصد الفحص الآلي نقصًا في قائمته المحدودة؛ هذا لا يؤكد اكتمال التسليم.')}
+                </Notice>
               )}
-
-              <details className="card review">
-                <summary>{t('مراجعة العبارات الأصلية وقائمة الفحص')}</summary>
-                <p className="hint">{t('وجود عبارة في المصدر لا يضمن صحة تفسير النموذج لها؛ راجع المعنى والأرقام بنفسك.')}</p>
-                <ChecklistRows
-                  rows={CHECK_KEYS.map((key) => shown.data.checklist.find((row) => row.category === key)!)}
-                  language={language}
-                  showEvidence={showEvidence}
-                />
-              </details>
-
-              <div className="two">
-                <button type="button" className="btn big block" onClick={() => void doCopy()}>
-                  {copyState === 'copied' ? `✓ ${t('تم النسخ')}` : t('نسخ التقرير')}
-                </button>
-                <button
-                  type="button"
-                  className="btn big block"
-                  onClick={() => downloadFile('sbar-handoff.txt', text, 'text/plain;charset=utf-8')}
-                >
-                  {t('تنزيل التقرير كنص')}
-                </button>
+              <div className="sections">
+                {SECTION_KEYS.map((k) => {
+                  const [letter, name, hint] = SECTIONS[k];
+                  return (
+                    <article key={k}>
+                      <b aria-hidden className={'letter ' + k}>
+                        {letter}
+                      </b>
+                      <div>
+                        <h3 title={t(hint)}>{t(name)}</h3>
+                        {shown.data[k].length ? (
+                          shown.data[k].map((line, i) => (
+                            <div className="source" key={i}>
+                              <p>{line.text}</p>
+                              {showEvidence && <blockquote dir="auto">{line.evidence}</blockquote>}
+                            </div>
+                          ))
+                        ) : (
+                          <p>{t('غير مذكور في الملاحظات.')}</p>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
-              <button
-                type="button"
-                className="btn block"
-                onClick={() =>
-                  downloadFile('sbar-handoff.html', printDocument(shown.data, shown.demo, shown.language), 'text/html;charset=utf-8')
-                }
-              >
-                {t('تنزيل نسخة للطباعة / PDF')}
-              </button>
-              {copyState === 'failed' && <Notice kind="warn">{t('منع المتصفح النسخ التلقائي. حدّد نص التقرير أدناه وانسخه يدويًا.')}</Notice>}
-              <details className="report-text" open={copyState === 'failed'}>
-                <summary>{t('نص التقرير')}</summary>
-                <pre>{text}</pre>
-              </details>
+              <div className="row reportfoot">
+                <button className="text" onClick={() => open('check')}>
+                  <ListChecks size={18} />
+                  {check}
+                </button>
+                <div className="inline">
+                  <button className="outline" onClick={() => open('export')}>
+                    <Download size={16} />
+                    {ui('Export', 'تصدير')}
+                    <ChevronDown size={14} />
+                  </button>
+                  <button className="solid" onClick={() => void doCopy()}>
+                    <Copy size={16} />
+                    {copyState === 'copied' ? t('تم النسخ') : t('نسخ التقرير')}
+                  </button>
+                </div>
+              </div>
+              {copyState === 'failed' && (
+                <>
+                  <Notice kind="warn">
+                    {t('منع المتصفح النسخ التلقائي. حدّد نص التقرير أدناه وانسخه يدويًا.')}
+                  </Notice>
+                  <pre>{text}</pre>
+                </>
+              )}
+              {(modal === 'gaps' || modal === 'check') && (
+                <Sheet title={check} close={() => open(null)}>
+                  <div className="seg">
+                    <button aria-pressed={modal === 'gaps'} onClick={() => open('gaps')}>
+                      {ui('Needs review', 'للمراجعة')} ({missing.length})
+                    </button>
+                    <button aria-pressed={modal === 'check'} onClick={() => open('check')}>
+                      {ui('All items', 'كل البنود')} ({CHECK_KEYS.length})
+                    </button>
+                  </div>
+                  <p>{t('وجود عبارة في المصدر لا يضمن صحة تفسير النموذج لها؛ راجع المعنى والأرقام بنفسك.')}</p>
+                  <h3>{modal === 'gaps' ? t('معلومات ناقصة أو تحتاج توضيحًا') : check}</h3>
+                  <ChecklistRows
+                    rows={
+                      modal === 'gaps'
+                        ? missing
+                        : CHECK_KEYS.map((k) => shown.data.checklist.find((row) => row.category === k)!)
+                    }
+                    language={language}
+                    showEvidence
+                  />
+                </Sheet>
+              )}
+              {modal === 'export' && (
+                <Sheet title={ui('Export', 'تصدير')} close={() => open(null)}>
+                  <button
+                    className="setting"
+                    onClick={() => downloadFile('sbar-handoff.txt', text, 'text/plain;charset=utf-8')}
+                  >
+                    <Download size={18} />
+                    {t('تنزيل التقرير كنص')}
+                  </button>
+                  <button
+                    className="setting"
+                    onClick={() =>
+                      downloadFile(
+                        'sbar-handoff.html',
+                        printDocument(shown.data, shown.demo, shown.language),
+                        'text/html;charset=utf-8',
+                      )
+                    }
+                  >
+                    <Printer size={18} />
+                    {t('تنزيل نسخة للطباعة / PDF')}
+                  </button>
+                  <details>
+                    <summary>{t('نص التقرير')}</summary>
+                    <pre>{text}</pre>
+                  </details>
+                </Sheet>
+              )}
             </>
           ) : (
-            !notesChanged &&
-            !languageChanged && (
-              <div className="empty-report">
-                <div className="empty-symbol" aria-hidden="true">▤</div>
-                <h3 className="section-title">{t('تسليم واضح يبدأ بملاحظاتك')}</h3>
-                <p className="hint">
-                  {t('سيظهر تقريرك هنا بعد الإنشاء.')}
-                  <br />
-                  {t('أو اختر «معاينة مثال جاهز» لتتعرف على الشكل النهائي.')}
-                </p>
-                <span className="tag" dir="ltr">S / B / A / R</span>
+            <div className="empty">
+              <div className="paper">
+                <ClipboardList size={46} />
               </div>
-            )
+              <h2>{t('تسليم واضح يبدأ بملاحظاتك')}</h2>
+              <p>{t('سيظهر تقريرك هنا بعد الإنشاء.')}</p>
+              <div className="key">
+                {SECTION_KEYS.map((k) => (
+                  <div key={k}>
+                    <b className={'letter ' + k}>{SECTIONS[k][0]}</b>
+                    {t(SECTIONS[k][1])}
+                  </div>
+                ))}
+              </div>
+            </div>
           )}
-        </div>
+        </section>
       </div>
-      <p className="handoff-foot caption">
-        {t('VoiceSBAR · مشروع تعليمي يجمع VoiceScribe ومُلخِّص التسليم التمريضي. راجع التقرير دائمًا. هذه الأداة غير معتمدة للاستخدام السريري.')}
-      </p>
+      {modal === 'replace' && (
+        <Sheet
+          title={ui('Replace notes with the example?', 'استبدال الملاحظات بالمثال؟')}
+          close={() => open(null)}
+        >
+          <button className="solid block" onClick={previewExample}>
+            {ui('Replace notes', 'استبدال الملاحظات')}
+          </button>
+        </Sheet>
+      )}
+      <details className="privacy">
+        <summary>{t('إعدادات الاتصال والخصوصية')}</summary>
+        <p>
+          {t(
+            'للتعلّم بالحالات الوهمية فقط. لا تُدخل أسماء أو بيانات مرضى حقيقيين. التقرير مسودة للمراجعة وليس قرارًا سريريًا.',
+          )}
+        </p>
+        <p>
+          {t(
+            'عند التسجيل يُرسل الصوت إلى ElevenLabs لتفريغه، وعند إنشاء التقرير تُرسل الملاحظات إلى Google Gemini. لا يحفظ هذا الموقع الصوت أو الملاحظات أو التقارير على الخادم. قد يعالج كل مزوّد المحتوى وفق شروطه.',
+          )}
+        </p>
+        <p>{t('لا تحفظ ملاحظات التسليم في السجل.')}</p>
+        {model && (
+          <p>
+            {format(t('النموذج: {model} · تتغير الحصة المجانية حسب حساب Google؛ لا يفعّل التطبيق فوترة مدفوعة.'), {
+              model,
+            })}
+          </p>
+        )}
+      </details>
     </section>
   );
 }

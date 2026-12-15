@@ -1,7 +1,13 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
-import { afterEach, vi } from 'vitest';
+import { beforeEach, afterEach, vi } from 'vitest';
 
+beforeEach(() => {
+  if (typeof window !== 'undefined' && !URL.createObjectURL) {
+    URL.createObjectURL = () => 'blob:local-clip';
+    URL.revokeObjectURL = () => {};
+  }
+});
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();

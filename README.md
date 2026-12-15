@@ -16,6 +16,8 @@ Assessment, Recommendation), with a checklist that flags information that is mis
 ## What it does
 
 1. **Dictate.** Hold the microphone button (or the <kbd>Space</kbd> key), speak Arabic, English or both, and let go.
+   For hands-free recording, tap the mic briefly or choose **Tap to lock** (انقر للتثبيت), then **Tap to stop**.
+   In Handoff, confirm the fictional-case consent first. Use **Discard** or Escape to cancel before sending.
    Speech recognition is done by [ElevenLabs Scribe v2](https://elevenlabs.io/speech-to-text). Arabic stays in
    Arabic script and English terms stay in English; nothing is translated. An optional AI step tidies up
    punctuation and is rejected automatically if it changes any word, number or term.
@@ -114,6 +116,7 @@ needs a person is listed in [Manual testing](docs/MANUAL_TESTING.md).
 
 ## Privacy
 
+- **Temporary playback.** The latest clip is held in browser memory until deleted, replaced, or cleared when you switch app sections, reset the case, sign out or reload. Deletion leaves transcribed text intact.
 - **Nothing is stored on the server:** no audio, no notes and no reports. The database holds only accounts,
   sessions and usage counts (durations and numbers of requests).
 - **Audio goes to ElevenLabs** for transcription, and **notes go to Google** (Gemini) to build the report and,

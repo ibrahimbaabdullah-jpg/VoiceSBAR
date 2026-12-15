@@ -40,7 +40,9 @@ export function useRecorder({ deviceId, keepMicOpen, maxSeconds, onFinished, onE
   const finish = useCallback(async (reason: 'stopped' | 'limit') => {
     if (stateRef.current !== 'recording') return;
     setBoth('stopping');
-    const recording = await getRecorder().stop(optsRef.current.keepMicOpen);
+    const instance = getRecorder();
+    const recording = await instance.stop(optsRef.current.keepMicOpen);
+    if (instance !== recorderRef.current) return;
     setBoth('idle');
     setElapsed(0);
     if (recording) callbacks.current.onFinished(recording, reason);
@@ -50,9 +52,16 @@ export function useRecorder({ deviceId, keepMicOpen, maxSeconds, onFinished, onE
     if (stateRef.current !== 'idle') return;
     stopRequested.current = false;
     setBoth('starting');
+    const instance = getRecorder();
     try {
-      await getRecorder().start({ deviceId: optsRef.current.deviceId || undefined, onLevel: setLevel });
+      await instance.start({ deviceId: optsRef.current.deviceId || undefined, onLevel: setLevel });
+      if (instance !== recorderRef.current) {
+        instance.cancel(false);
+        return;
+      }
     } catch (err) {
+      instance.release();
+      if (instance !== recorderRef.current) return;
       setBoth('idle');
       callbacks.current.onError(toMicrophoneError(err));
       return;
@@ -74,7 +83,9 @@ export function useRecorder({ deviceId, keepMicOpen, maxSeconds, onFinished, onE
 
   const cancel = useCallback(() => {
     stopRequested.current = false;
-    getRecorder().cancel(optsRef.current.keepMicOpen);
+    // Invalidate even a pending permission request before another session starts.
+    recorderRef.current?.cancel(false);
+    recorderRef.current = null;
     setBoth('idle');
     setElapsed(0);
   }, []);
@@ -103,6 +114,7 @@ export function useRecorder({ deviceId, keepMicOpen, maxSeconds, onFinished, onE
     return () => {
       document.removeEventListener('visibilitychange', onHidden);
       recorderRef.current?.cancel(false);
+      recorderRef.current = null;
     };
   }, []);
 

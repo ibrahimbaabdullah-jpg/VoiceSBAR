@@ -45,48 +45,80 @@ async function generateExampleReport() {
 }
 
 describe('Handoff tab', () => {
+  it('transcribes a locked recording after consent without adding it to dictation history', async () => {
+    const requests = server();
+    installFakeMedia();
+    await openHandoff();
+    fireEvent.click(consent());
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to lock' }));
+    await screen.findByText('Recording locked');
+    expect(consent()).toBeDisabled();
+    await sleep(500);
+    fireEvent.click(screen.getByRole('button', { name: 'Tap to stop' }));
+    await waitFor(() => expect(notes().value).toContain('Pain 3/10 at 9 AM.'));
+    expect(callsTo(requests, 'POST', '/api/transcribe')).toHaveLength(1);
+    expect(localStorage.getItem('wtc.history.v1.sara')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear case and report' }));
+    expect(document.querySelector('audio')).toBeNull();
+    expect(consent()).not.toBeChecked();
+  });
   it('is the first tab and opens in Arabic, right to left', async () => {
     server();
     installFakeMedia();
     render(<App />);
-    const tabs = await screen.findAllByRole('button', { name: /^(Handoff|Dictate|History|Vocabulary|Settings)$/ });
-    expect(tabs[0]).toHaveTextContent('Handoff');
+    const tabs = await screen.findAllByRole('button', { name: /^(التسليم|الإملاء|السجل|المفردات|الإعدادات)$/ });
+    expect(tabs[0]).toHaveTextContent('التسليم');
     const region = screen.getByRole('region', { name: 'تسليم' });
     expect(region).toHaveAttribute('dir', 'rtl');
-    expect(within(region).getByText('للتعلّم بالحالات الوهمية فقط. لا تُدخل أسماء أو بيانات مرضى حقيقيين. التقرير مسودة للمراجعة وليس قرارًا سريريًا.')).toBeInTheDocument();
+    expect(
+      within(region).getByText(
+        'للتعلّم بالحالات الوهمية فقط. لا تُدخل أسماء أو بيانات مرضى حقيقيين. التقرير مسودة للمراجعة وليس قرارًا سريريًا.',
+      ),
+    ).toBeInTheDocument();
   });
 
-  it('labels the recorder in Arabic, while the Dictate tab stays English', async () => {
+  it('uses Arabic for both recorders and protects tap-to-lock with consent', async () => {
     server();
     const media = installFakeMedia();
     render(<App />);
     const region = await screen.findByRole('region', { name: 'تسليم' });
     const record = within(region).getByRole('button', { name: 'تسجيل — اضغط مطولًا للتحدث' });
     expect(within(region).getByText('جاهز')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'خيارات التسجيل' }));
     expect(within(region).getByRole('group', { name: 'طريقة التسجيل' })).toHaveTextContent('نقرة للتبديل');
     expect(within(region).getByRole('option', { name: 'تلقائي (العربية + الإنجليزية)' })).toBeInTheDocument();
     expect(within(region).queryByText('Hold to talk')).not.toBeInTheDocument();
 
-    fireEvent.pointerDown(record, { button: 0, pointerId: 1 });
-    expect(await within(region).findByText('أكد أولًا أن الحالة وهمية وأنك توافق على الإرسال، ثم ابدأ التسجيل.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'تم' }));
+    fireEvent.click(screen.getByRole('button', { name: 'انقر للتثبيت' }));
+    expect(record).toHaveAttribute('aria-pressed', 'false');
+    expect(
+      await within(region).findByText('أكد أولًا أن الحالة وهمية وأنك توافق على الإرسال، ثم ابدأ التسجيل.'),
+    ).toBeInTheDocument();
     expect(media.getUserMedia).not.toHaveBeenCalled();
 
-    fireEvent.click(screen.getByRole('button', { name: 'Dictate' }));
-    expect(screen.getByRole('button', { name: 'Record — hold to talk' })).toBeInTheDocument();
-    expect(screen.getByText('Ready')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'الإملاء' }));
+    expect(screen.getByRole('button', { name: 'تسجيل — اضغط مطولًا للتحدث' })).toBeInTheDocument();
+    expect(screen.getByText('جاهز')).toBeInTheDocument();
   });
 
   it('does not open the microphone or call Gemini before consent', async () => {
     const fetchMock = server();
     const media = installFakeMedia();
     await openHandoff();
-    fireEvent.pointerDown(screen.getByRole('button', { name: /^Record —/ }), { button: 0, pointerId: 1 });
+    fireEvent.pointerDown(screen.getByRole('button', { name: /^Record —/ }), {
+      button: 0,
+      isPrimary: true,
+      pointerId: 1,
+    });
     expect(await screen.findByText(/then start recording/)).toBeInTheDocument();
     expect(media.getUserMedia).not.toHaveBeenCalled();
 
     fireEvent.change(notes(), { target: { value: SAMPLE_NOTES_EN } });
     fireEvent.click(generate());
-    expect(await screen.findByRole('alert')).toHaveTextContent('First confirm that these notes describe a fictional case');
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'First confirm that these notes describe a fictional case',
+    );
     expect(callsTo(fetchMock, 'POST', '/api/sbar')).toHaveLength(0);
   });
 
@@ -97,18 +129,25 @@ describe('Handoff tab', () => {
     await generateExampleReport();
 
     const [, init] = callsTo(fetchMock, 'POST', '/api/sbar')[0]!;
-    expect(JSON.parse((init as RequestInit).body as string)).toEqual({ notes: SAMPLE_NOTES_EN, language: 'en', consent: true });
+    expect(JSON.parse((init as RequestInit).body as string)).toEqual({
+      notes: SAMPLE_NOTES_EN,
+      language: 'en',
+      consent: true,
+    });
 
     for (const title of ['Situation', 'Background', 'Assessment', 'Recommendation']) {
       expect(screen.getByRole('heading', { name: title })).toBeInTheDocument();
     }
     expect(screen.getByText('Pain 2/10. IV cannula in the left hand.')).toBeInTheDocument();
-    const flagged = screen.getByRole('heading', { name: 'Missing information or details to clarify' }).nextElementSibling as HTMLElement;
+    fireEvent.click(screen.getByRole('button', { name: /items to review/ }));
+    const flagged = screen.getByRole('heading', { name: 'Missing information or details to clarify' })
+      .nextElementSibling as HTMLElement;
     expect(within(flagged).getByText('Allergies and reactions')).toBeInTheDocument();
     expect(within(flagged).getByText(/Unclear/)).toBeInTheDocument();
     expect(within(flagged).getByText(/Incomplete/)).toBeInTheDocument();
     expect(within(flagged).queryByText('Pain assessment')).not.toBeInTheDocument();
 
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText('Pain 2/10. Has an IV cannula in the left hand')).not.toBeInTheDocument();
     fireEvent.click(screen.getByLabelText('Show source quotes'));
     expect(screen.getAllByText('Pain 2/10. Has an IV cannula in the left hand').length).toBeGreaterThan(0);
@@ -122,7 +161,9 @@ describe('Handoff tab', () => {
     await generateExampleReport();
 
     fireEvent.change(notes(), { target: { value: `${SAMPLE_NOTES_EN} Pain now 4/10.` } });
-    expect(screen.getByText('Your notes have changed. Generate a new report that matches the current text.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Your notes have changed. Generate a new report that matches the current text.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Situation' })).not.toBeInTheDocument();
     // Undoing the edit by hand does not bring the old report back either.
     fireEvent.change(notes(), { target: { value: SAMPLE_NOTES_EN } });
@@ -140,13 +181,15 @@ describe('Handoff tab', () => {
     await generateExampleReport();
 
     const record = screen.getByRole('button', { name: /^Record —/ });
-    fireEvent.pointerDown(record, { button: 0, pointerId: 1 });
+    fireEvent.pointerDown(record, { button: 0, isPrimary: true, pointerId: 1 });
     await screen.findByText(/Listening/);
     await sleep(500);
-    fireEvent.pointerUp(record, { button: 0, pointerId: 1 });
+    fireEvent.pointerUp(record, { button: 0, isPrimary: true, pointerId: 1 });
 
     await waitFor(() => expect(notes().value).toContain('Pain 3/10 at 9 AM.'));
-    expect(screen.getByText('Your notes have changed. Generate a new report that matches the current text.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Your notes have changed. Generate a new report that matches the current text.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'Situation' })).not.toBeInTheDocument();
     expect(screen.getByText('Dictated, then edited')).toBeInTheDocument();
     expect(callsTo(fetchMock, 'POST', '/api/transcribe')).toHaveLength(1);
@@ -160,12 +203,18 @@ describe('Handoff tab', () => {
     await openHandoff();
     await generateExampleReport();
     fireEvent.click(screen.getByRole('button', { name: 'العربية' }));
-    expect(screen.getByText('تغيّرت اللغة. أعد إنشاء التقرير باللغة المختارة، أو افتح معاينة المثال الجاهز.')).toBeInTheDocument();
+    expect(
+      screen.getByText('تغيّرت اللغة. أعد إنشاء التقرير باللغة المختارة، أو افتح معاينة المثال الجاهز.'),
+    ).toBeInTheDocument();
     expect(screen.queryByRole('heading', { name: 'الوضع' })).not.toBeInTheDocument();
     // Switching back is still a change: the report stays hidden until it is generated again.
     fireEvent.click(screen.getByRole('button', { name: 'English' }));
     expect(screen.queryByRole('heading', { name: 'Situation' })).not.toBeInTheDocument();
-    expect(screen.getByText('The language has changed. Generate a report in the selected language, or preview the example.')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'The language has changed. Generate a report in the selected language, or preview the example.',
+      ),
+    ).toBeInTheDocument();
   });
 
   it('shows the server error and no report when verification fails', async () => {
@@ -175,7 +224,8 @@ describe('Handoff tab', () => {
           {
             error: {
               code: 'sbar_unverified',
-              message: 'The report could not be verified. Unverified text was not displayed; try again or clarify your notes.',
+              message:
+                'The report could not be verified. Unverified text was not displayed; try again or clarify your notes.',
               retryable: true,
             },
           },
@@ -196,7 +246,9 @@ describe('Handoff tab', () => {
     installFakeMedia();
     await openHandoff();
     fireEvent.click(screen.getByRole('button', { name: 'Preview example' }));
-    expect(screen.getByText('A fixed educational preview of this case — Gemini was not called.')).toBeInTheDocument();
+    expect(
+      screen.getByText('A fixed educational preview of this case — Gemini was not called.'),
+    ).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Situation' })).toBeInTheDocument();
     expect(callsTo(fetchMock, 'POST', '/api/sbar')).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: 'Clear case and report' }));

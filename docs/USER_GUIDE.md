@@ -15,11 +15,15 @@ that device's history.
 
 ## Dictating
 
+Choose **English** or **العربية** at the top. On small screens, open your initials to reach Settings.
+In **Handoff**, confirm that your case is fictional before recording. Review the notes and consent before generating a report. Use **Dictate** for standalone transcription.
+
 - **Hold to talk** (default): press and hold the big microphone button, or hold <kbd>Space</kbd>, while you speak.
   Let go to transcribe.
 - **Tap to toggle**: tap once to start and again to stop. Easier for long passages and on phones.
-- While recording you see a red dot, a timer and a ring that moves with your voice. Press <kbd>Esc</kbd> to throw
-  the recording away without sending it.
+- In the default mode, a quick tap on the mic or **Tap to lock** starts hands-free recording. Wait for the timer. Choose **Tap to stop** to transcribe. The normal recording limit still applies.
+- **Discard** (×) or <kbd>Esc</kbd> cancels recording without sending. Changing app sections also cancels an active recording.
+- You can replay or delete the latest clip. It stays in memory until deleted, replaced, or cleared by switching sections, resetting the case, signing out or reloading. Deleting it leaves the transcript intact. Open **Recording options** for language, mode and optional clean-up.
 - A few seconds after you stop, the text appears in **Your text** and is copied automatically. Paste it anywhere
   with <kbd>Ctrl</kbd>+<kbd>V</kbd> (Windows/Linux) or <kbd>⌘</kbd>+<kbd>V</kbd> (Mac), or long-press → Paste on a
   phone.
@@ -103,7 +107,10 @@ at midnight (the time zone is shown). Ask your site admin if you need more.
 
 - **اضغط مع الاستمرار للتحدث**: اضغط على زر الميكروفون الكبير (أو مفتاح المسافة) وتحدّث، ثم اترك الزر ليبدأ التفريغ.
 - **اضغط للتبديل**: اضغط مرة للبدء ومرة للإيقاف، وهو أسهل في الهاتف وللنصوص الطويلة.
-- أثناء التسجيل تظهر نقطة حمراء ومؤقت. اضغط <kbd>Esc</kbd> لإلغاء التسجيل دون إرساله.
+- في شاشة التسليم أكّد أن الحالة وهمية قبل التسجيل. استخدم شاشة الإملاء للتفريغ المستقل.
+- اضغط **انقر للتثبيت** أو انقر الميكروفون نقرة سريعة وانتظر ظهور المؤقت. اضغط **انقر للإيقاف** لبدء التفريغ. يظل الحد الأقصى للتسجيل ساريًا.
+- لإلغاء التسجيل قبل إرساله اضغط × أو <kbd>Esc</kbd>. الانتقال إلى قسم آخر يلغي التسجيل الجاري.
+- يمكنك الاستماع إلى آخر مقطع أو حذفه دون مسح النص. يُحذف المقطع المؤقت عند استبداله أو تغيير القسم أو مسح الحالة أو الخروج أو تحديث الصفحة. من **خيارات التسجيل** يمكنك ضبط اللغة وطريقة التسجيل.
 - بعد ثوانٍ يظهر النص في خانة **Your text** ويُنسخ تلقائيًا، فالصقه في أي مكان. إذا منع المتصفح النسخ التلقائي فاضغط **Copy text**.
 
 ### العربية والإنجليزية معًا

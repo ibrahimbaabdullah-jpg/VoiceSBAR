@@ -1,6 +1,21 @@
+import {
+  AudioLines,
+  Mic,
+  LockKeyhole,
+  Square,
+  SlidersHorizontal,
+  NotebookPen,
+  Trash2,
+  Maximize2,
+  Minimize2,
+  X,
+  ChevronDown,
+} from 'lucide-react';
+import { useDisplay, Heading, Sheet } from './Display';
+import { Wave } from './Brand';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import type { EnhancementResult, MeResponse, UsageSummary } from '../../shared/api';
-import type { SbarLanguage } from '../../shared/sbar';
+
 import { trRecorder } from '../../shared/sbarI18n';
 import { api, ApiError } from '../api/client';
 import { recordingSupported, SILENCE_THRESHOLD, type Recording } from '../audio/recorder';
@@ -28,8 +43,6 @@ interface ResultInfo {
 
 /** Turns the panel into the capture stage of the Handoff tab (the SBAR notes field). */
 export interface HandoffOptions {
-  /** The Handoff tab's language; the recorder's own labels follow it (the Dictate tab stays English). */
-  language: SbarLanguage;
   sectionLabel: string;
   editorId: string;
   label: string;
@@ -37,6 +50,12 @@ export interface HandoffOptions {
   maxLength: number;
   /** Shown in place of the word and character counts. */
   meta: ReactNode;
+  controls: ReactNode;
+  actions: ReactNode;
+  consent: boolean;
+  hideHotkey: boolean;
+  onWorking: (working: boolean) => void;
+  disabled: boolean;
   /** Shown beside the editor label, e.g. the Dictated/Typed chip. */
   chip?: ReactNode;
   /** Returns a message while recording is not allowed yet (no consent), otherwise null. */
@@ -57,8 +76,9 @@ interface Props {
   handoff?: HandoffOptions;
 }
 
-/** Releases shorter than this in hold-to-talk mode are treated as accidental taps. */
+/** Filter accidental short holds. A stationary mic tap explicitly locks instead. */
 const MIN_HOLD_SECONDS = 0.4;
+const MIC_TAP_MS = 300;
 
 export function DictatePanel({
   me,
@@ -81,8 +101,25 @@ export function DictatePanel({
   const caretRef = useRef<number | null>(null);
   const supported = recordingSupported();
   const { features } = me;
-  const language = handoff?.language ?? 'en';
-  /** Recorder strings are English here and translated only for the Arabic Handoff tab. */
+  const { language, ui } = useDisplay();
+  const [options, configure] = useState(false);
+  const [expanded, expand] = useState(false);
+  const [clip, setClip] = useState('');
+  const player = useRef<HTMLAudioElement>(null);
+  const [locked, lock] = useState(false);
+  const pointer = useRef<{ id: number; x: number; y: number; time: number; moved: boolean } | null>(null);
+  const isLocked = useRef(false);
+  const setLock = (value: boolean) => {
+    isLocked.current = value;
+    lock(value);
+  };
+  useEffect(
+    () => () => {
+      if (clip) URL.revokeObjectURL(clip);
+    },
+    [clip],
+  );
+
   const L = useCallback(
     (english: string, values?: Record<string, string | number>) => trRecorder(english, language, values),
     [language],
@@ -111,16 +148,33 @@ export function DictatePanel({
     [setText, settings.insertMode],
   );
 
-  const discardAction = useCallback(() => ({ label: L('Discard'), onClick: () => setNotice(null) }), [L]);
+  const discardAction = useCallback(
+    () => ({
+      label: L('Discard'),
+      onClick: () => {
+        setNotice(null);
+        setClip('');
+      },
+    }),
+    [L],
+  );
   // Retry buttons call the latest `send` through a ref (it cannot reference itself directly).
   const sendRef = useRef<(recording: Recording) => Promise<void>>(async () => undefined);
   const retryActions = useCallback(
-    (recording: Recording) => [{ label: L('Retry'), onClick: () => void sendRef.current(recording) }, discardAction()],
+    (recording: Recording) => [
+      { label: L('Retry'), onClick: () => void sendRef.current(recording) },
+      discardAction(),
+    ],
     [discardAction, L],
   );
 
   const send = useCallback(
     async (recording: Recording) => {
+      const warning = handoff?.recordBlocked();
+      if (warning) {
+        setNotice({ kind: 'warn', message: warning });
+        return;
+      }
       if (navigator.onLine === false) {
         setNotice({
           kind: 'error',
@@ -170,25 +224,55 @@ export function DictatePanel({
           const method = await copyText(res.text);
           setNotice(
             method === 'failed'
-              ? { kind: 'info', message: `Done. Press “Copy text” to copy it.${enhanceNote}` }
-              : { kind: 'success', message: `Done — the new text is on your clipboard. Paste it anywhere with Ctrl+V (⌘V on Mac).${enhanceNote}` },
+              ? {
+                  kind: 'info',
+                  message:
+                    (language === 'ar'
+                      ? 'تم التفريغ. اضغط «نسخ النص» لنسخه.'
+                      : 'Done. Press “Copy text” to copy it.') + enhanceNote,
+                }
+              : {
+                  kind: 'success',
+                  message:
+                    (language === 'ar'
+                      ? 'نُسخ النص الجديد إلى الحافظة.'
+                      : 'Done — the new text is on your clipboard. Paste it anywhere with Ctrl+V (⌘V on Mac).') +
+                    enhanceNote,
+                },
           );
         } else {
           setNotice({ kind: enhanceNote ? 'warn' : 'success', message: `${L('Done.')}${enhanceNote}` });
         }
       } catch (err) {
         const message = err instanceof Error ? err.message : L('Transcription failed.');
-        const keep = !(err instanceof ApiError && ['audio_invalid', 'audio_too_short', 'audio_unsupported'].includes(err.code));
+        const keep = !(
+          err instanceof ApiError && ['audio_invalid', 'audio_too_short', 'audio_unsupported'].includes(err.code)
+        );
         setNotice({
           kind: 'error',
-          message: keep ? L("{message} Your recording is kept, so you don't need to speak again.", { message }) : message,
+          message: keep
+            ? L("{message} Your recording is kept, so you don't need to speak again.", { message })
+            : message,
           actions: keep ? retryActions(recording) : undefined,
         });
       } finally {
         setBusy(false);
       }
     },
-    [settings.language, settings.removeFillers, settings.autoCopy, wantEnhance, useKeyterms, applyText, onUsage, onTranscribed, retryActions, handoff, L],
+    [
+      language,
+      settings.language,
+      settings.removeFillers,
+      settings.autoCopy,
+      wantEnhance,
+      useKeyterms,
+      applyText,
+      onUsage,
+      onTranscribed,
+      retryActions,
+      handoff,
+      L,
+    ],
   );
 
   useLayoutEffect(() => {
@@ -197,11 +281,21 @@ export function DictatePanel({
 
   const onFinished = useCallback(
     (recording: Recording, reason: 'stopped' | 'limit') => {
-      if (settings.mode === 'hold' && reason === 'stopped' && recording.durationSeconds < MIN_HOLD_SECONDS) {
+      pointer.current = null;
+      if (!active || handoff?.recordBlocked()) return;
+      if (recording.blob.size) setClip(URL.createObjectURL(recording.blob));
+      if (
+        !isLocked.current &&
+        settings.mode === 'hold' &&
+        reason === 'stopped' &&
+        recording.durationSeconds < MIN_HOLD_SECONDS
+      ) {
         setNotice({
           kind: 'info',
           message: settings.hotkey
-            ? L('Keep holding the button (or {key}) while you speak, then let go.', { key: keyLabel(settings.hotkey) })
+            ? L('Keep holding the button (or {key}) while you speak, then let go.', {
+                key: keyLabel(settings.hotkey),
+              })
             : L('Keep holding the button while you speak, then let go.'),
         });
         return;
@@ -209,17 +303,22 @@ export function DictatePanel({
       if (settings.skipSilence && recording.peakLevel < SILENCE_THRESHOLD) {
         setNotice({
           kind: 'warn',
-          message: L("We didn't hear anything, so nothing was sent and no credits were used. Check that the right microphone is selected in Settings."),
+          message: L(
+            "We didn't hear anything, so nothing was sent and no credits were used. Check that the right microphone is selected in Settings.",
+          ),
           actions: [{ label: L('Send anyway'), onClick: () => void send(recording) }, discardAction()],
         });
         return;
       }
       if (reason === 'limit') {
-        setNotice({ kind: 'info', message: L('You reached the maximum recording length, so the recording was sent automatically.') });
+        setNotice({
+          kind: 'info',
+          message: L('You reached the maximum recording length, so the recording was sent automatically.'),
+        });
       }
       void send(recording);
     },
-    [settings.mode, settings.hotkey, settings.skipSilence, send, discardAction, L],
+    [active, handoff, settings.mode, settings.hotkey, settings.skipSilence, send, discardAction, L],
   );
 
   const recorder = useRecorder({
@@ -231,34 +330,72 @@ export function DictatePanel({
   });
 
   const recording = recorder.state === 'recording' || recorder.state === 'starting';
-  const canRecord = supported && !busy && active;
-
-  const press = () => {
-    if (!canRecord && !recording) return;
-    const blocked = recording ? null : handoff?.recordBlocked();
+  const canRecord = supported && !busy && active && !handoff?.disabled && recorder.state !== 'stopping';
+  const working = busy || recorder.state !== 'idle';
+  const onWorking = handoff?.onWorking;
+  useLayoutEffect(() => onWorking?.(working), [working, onWorking]);
+  const consent = handoff?.consent ?? true;
+  const cancel = recorder.cancel;
+  useEffect(() => {
+    if (active && consent) return;
+    pointer.current = null;
+    if (recorder.state !== 'stopping') cancel();
+  }, [active, consent, recorder.state, cancel]);
+  // Retry handlers also hold the audio blob. Drop them whenever playback is cleared.
+  if (!active || !consent) {
+    if (clip) setClip('');
+    if (notice?.actions) setNotice(null);
+  }
+  const start = (fixed: boolean) => {
+    if (!canRecord || recording) return false;
+    const blocked = handoff?.recordBlocked();
     if (blocked) {
       setNotice({ kind: 'warn', message: blocked });
-      return;
+      return false;
     }
-    if (settings.mode === 'toggle') {
-      if (recording) recorder.stop();
-      else void recorder.start();
-    } else {
-      setNotice(null);
-      void recorder.start();
+    if (player.current && !player.current.paused) player.current.pause();
+    setLock(fixed);
+    setNotice(null);
+    void recorder.start();
+    return true;
+  };
+  const stop = () => {
+    pointer.current = null;
+    if (recorder.state === 'starting') recorder.cancel();
+    else recorder.stop();
+  };
+  const toggle = () => {
+    if (!recording) start(true);
+    else if (isLocked.current) stop();
+    else {
+      pointer.current = null;
+      setLock(true);
     }
   };
-  const release = () => {
-    if (settings.mode === 'hold') recorder.stop();
+  const press = () => {
+    if (handoff?.hideHotkey && window.matchMedia?.('(max-width: 900px)').matches) return;
+    if (settings.mode === 'toggle' || (recording && locked)) toggle();
+    else start(false);
   };
-
-  useHotkey({ code: settings.hotkey, enabled: active && supported, onPress: press, onRelease: release });
-
+  useHotkey({
+    code: settings.hotkey,
+    enabled: active && supported && !expanded,
+    onPress: press,
+    onRelease: () => {
+      if (settings.mode === 'hold' && !isLocked.current && !pointer.current) stop();
+    },
+  });
+  const abort = () => {
+    pointer.current = null;
+    recorder.cancel();
+    setNotice({ kind: 'info', message: L('Recording discarded. Nothing was sent.') });
+  };
   // Escape discards the current recording.
   useEffect(() => {
     if (!recording) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        pointer.current = null;
         recorder.cancel();
         setNotice({ kind: 'info', message: L('Recording discarded. Nothing was sent.') });
       }
@@ -273,7 +410,13 @@ export function DictatePanel({
     if (method === 'failed') {
       editorRef.current?.focus();
       editorRef.current?.select();
-      setNotice({ kind: 'warn', message: 'Your browser blocked automatic copying. The text is selected — press Ctrl+C (⌘C on Mac) to copy it.' });
+      setNotice({
+        kind: 'warn',
+        message:
+          language === 'ar'
+            ? 'منع المتصفح النسخ التلقائي. انسخ النص المحدد يدويًا.'
+            : 'Your browser blocked automatic copying. The text is selected — press Ctrl+C (⌘C on Mac) to copy it.',
+      });
     } else {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
@@ -282,6 +425,11 @@ export function DictatePanel({
 
   const doEnhance = async () => {
     if (!text.trim()) return;
+    const blocked = handoff?.recordBlocked();
+    if (blocked) {
+      setNotice({ kind: 'warn', message: blocked });
+      return;
+    }
     setBusy(true);
     try {
       const res = await api.enhance(text);
@@ -319,19 +467,20 @@ export function DictatePanel({
     L(settings.mode === 'hold' ? 'or hold {key} on your keyboard' : 'or press {key} to start and stop', {
       key: keyLabel(settings.hotkey),
     });
-  const statusText = recorder.state === 'starting'
-    ? L('Starting microphone…')
-    : recorder.state === 'recording'
-      ? L('Listening… {elapsed} / {max}', {
-          elapsed: formatClock(recorder.elapsed),
-          max: formatClock(features.maxRecordingSeconds),
-        })
-      : recorder.state === 'stopping' || busy
-        ? L('Transcribing…')
-        : L('Ready');
+  const statusText =
+    recorder.state === 'starting'
+      ? L('Starting microphone…')
+      : recorder.state === 'recording'
+        ? L('Listening… {elapsed} / {max}', {
+            elapsed: formatClock(recorder.elapsed),
+            max: formatClock(features.maxRecordingSeconds),
+          })
+        : recorder.state === 'stopping' || busy
+          ? L('Transcribing…')
+          : L('Ready');
   const recordLabel = L(
     recording
-      ? settings.mode === 'hold'
+      ? !locked
         ? 'Recording — release to stop'
         : 'Recording — tap to stop'
       : settings.mode === 'hold'
@@ -340,105 +489,202 @@ export function DictatePanel({
   );
 
   return (
-    <section className="dictate" aria-label={handoff ? handoff.sectionLabel : 'Dictation'}>
-      {!supported && (
-        <p className="notice error" role="alert">
-          {L(
-            window.isSecureContext
-              ? 'This browser cannot record audio. Please use a recent Chrome, Edge, Firefox or Safari over https.'
-              : 'This browser cannot record audio on an insecure (http) page. Please use a recent Chrome, Edge, Firefox or Safari over https.',
-          )}
-        </p>
-      )}
+    <section
+      className={handoff ? 'col' : 'plain-dictate'}
+      aria-label={handoff ? handoff.sectionLabel : ui('Dictation', 'الإملاء')}
+    >
+      {!handoff && <Heading title={ui('Voice dictation', 'الإملاء الصوتي')} usage={me.usage} />}
+      <div className={handoff ? 'recorder-stack' : 'single col'}>
+        {!supported && (
+          <p className="notice error" role="alert">
+            {L(
+              window.isSecureContext
+                ? 'This browser cannot record audio. Please use a recent Chrome, Edge, Firefox or Safari over https.'
+                : 'This browser cannot record audio on an insecure (http) page. Please use a recent Chrome, Edge, Firefox or Safari over https.',
+            )}
+          </p>
+        )}
 
-      <div className="recorder card">
-        <div className="quick-options">
-          <label className="select-inline">
-            <span>{L('Language')}</span>
-            <select value={settings.language} onChange={(e) => updateSettings({ language: e.target.value as Settings['language'] })}>
-              <option value="auto">{L('Auto (Arabic + English)')}</option>
-              <option value="ar">{L('Mostly Arabic')}</option>
-              <option value="en">{L('Mostly English')}</option>
-            </select>
-          </label>
-          <div className="segmented" role="group" aria-label={L('Recording mode')}>
+        <div
+          className={
+            'deck' + (recorder.state === 'recording' ? ' live' : '') + (recording && locked ? ' locked' : '')
+          }
+          style={{ '--level': recorder.level } as React.CSSProperties}
+        >
+          <Wave id={handoff ? 'case-wave' : 'dictate-wave'} />
+          <div className="row">
+            <h2>
+              <AudioLines size={21} />
+              {ui('Voice input', 'الإملاء الصوتي')}
+            </h2>
+            {working ? (
+              <div className="record-state" role="status">
+                <span>
+                  {recording && locked && <LockKeyhole size={15} />}
+                  {recorder.state === 'recording'
+                    ? locked
+                      ? ui('Recording locked', 'التسجيل مثبّت')
+                      : ui('Recording', 'جارٍ التسجيل')
+                    : statusText}
+                </span>
+                {recording && (
+                  <button className="iconbtn" onClick={abort} aria-label={L('Discard')}>
+                    <X size={18} />
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="inline">
+                <button className="detect" onClick={() => configure(true)}>
+                  {settings.language === 'auto'
+                    ? ui('Auto · AR + EN', 'تلقائي · عربي وإنجليزي')
+                    : L(settings.language === 'ar' ? 'Mostly Arabic' : 'Mostly English')}
+                  <ChevronDown size={15} />
+                </button>
+                <button
+                  className="iconbtn"
+                  onClick={() => configure(true)}
+                  aria-label={ui('Recording options', 'خيارات التسجيل')}
+                >
+                  <SlidersHorizontal size={18} />
+                </button>
+              </div>
+            )}
+          </div>
+          <div className="sound">
             <button
               type="button"
-              className={settings.mode === 'hold' ? 'on' : ''}
-              aria-pressed={settings.mode === 'hold'}
-              onClick={() => updateSettings({ mode: 'hold' })}
-              disabled={recording}
+              className="mic"
+              aria-pressed={recording}
+              aria-label={recordLabel}
+              disabled={!canRecord && !recording}
+              onPointerDown={(e) => {
+                if (e.button !== 0 || e.isPrimary === false || settings.mode === 'toggle') return;
+                if (recording && locked) {
+                  stop();
+                  return;
+                }
+                if (recording || !start(false)) return;
+                pointer.current = { id: e.pointerId, x: e.clientX, y: e.clientY, time: e.timeStamp, moved: false };
+                e.currentTarget.setPointerCapture?.(e.pointerId);
+              }}
+              onPointerMove={(e) => {
+                const p = pointer.current;
+                if (p && p.id === e.pointerId && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 20) p.moved = true;
+              }}
+              onPointerUp={(e) => {
+                const p = pointer.current;
+                if (!p || p.id !== e.pointerId) return;
+                pointer.current = null;
+                if (!p.moved && e.timeStamp - p.time < MIC_TAP_MS) setLock(true);
+                else stop();
+              }}
+              onPointerCancel={(e) => {
+                if (pointer.current?.id === e.pointerId) abort();
+              }}
+              onLostPointerCapture={(e) => {
+                if (pointer.current?.id === e.pointerId) abort();
+              }}
+              onClick={(e) => {
+                if (settings.mode === 'toggle' || e.detail === 0) toggle();
+              }}
+              onContextMenu={(e) => e.preventDefault()}
             >
-              {L('Hold to talk')}
-            </button>
-            <button
-              type="button"
-              className={settings.mode === 'toggle' ? 'on' : ''}
-              aria-pressed={settings.mode === 'toggle'}
-              onClick={() => updateSettings({ mode: 'toggle' })}
-              disabled={recording}
-            >
-              {L('Tap to toggle')}
+              {recording ? <Square size={26} /> : <Mic size={36} />}
             </button>
           </div>
-        </div>
-
-        <div className="record-area">
-          <button
-            type="button"
-            className={`record-btn ${recording ? 'live' : ''} ${busy ? 'busy' : ''}`}
-            style={{ ['--level' as string]: recorder.level.toFixed(3) }}
-            aria-pressed={recording}
-            aria-label={recordLabel}
-            disabled={!supported || (busy && !recording)}
-            onPointerDown={(e) => {
-              if (settings.mode !== 'hold' || e.button !== 0) return;
-              e.currentTarget.setPointerCapture?.(e.pointerId);
-              press();
-            }}
-            onPointerUp={() => release()}
-            onPointerCancel={() => release()}
-            onClick={() => {
-              if (settings.mode === 'toggle') press();
-            }}
-            onContextMenu={(e) => e.preventDefault()}
-          >
-            <span className="mic-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="44" height="44">
-                <path
-                  fill="currentColor"
-                  d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"
-                />
-              </svg>
-            </span>
-          </button>
-          <div className="record-text">
-            <div className={`status ${recording ? 'live' : ''}`} aria-live="polite">
-              {recording && <span className="rec-dot" aria-hidden="true" />}
-              {statusText}
-            </div>
-            <div className="hint">
+          <div className="talk">
+            <div className="hold-instructions">
               {recording ? (
                 <>
-                  {L(settings.mode === 'hold' ? 'Release to transcribe' : 'Tap again to transcribe')}
-                  <span className="key-hint"> · {L('Esc to discard')}</span>
+                  <span dir="ltr" className="duration">
+                    {formatClock(recorder.elapsed)}
+                    {locked && ` / ${formatClock(features.maxRecordingSeconds)}`}
+                  </span>
+                  {!locked && <span>{ui('Release to stop', 'أفلت للإيقاف')}</span>}
                 </>
               ) : (
                 <>
-                  {holdHint}
-                  {keyHint && <span className="key-hint">{language === 'ar' ? '، ' : ', '}{keyHint}</span>}
+                  <span>{holdHint}</span>
+                  {settings.hotkey && <kbd>{keyLabel(settings.hotkey)}</kbd>}
                 </>
               )}
             </div>
+            <button
+              className="tap-hint"
+              type="button"
+              aria-pressed={locked && recording}
+              disabled={!canRecord && !recording}
+              onClick={toggle}
+            >
+              {recording && locked ? (
+                <>
+                  <Square size={15} />
+                  {ui('Tap to stop', 'انقر للإيقاف')}
+                </>
+              ) : (
+                <>
+                  <LockKeyhole size={16} />
+                  {ui('Tap to lock', 'انقر للتثبيت')}
+                </>
+              )}
+            </button>
+          </div>
+          {active && <span className="sr">{statusText}</span>}
+          <span className="sr">{keyHint}</span>
+        </div>
+        {options && (
+          <Sheet title={ui('Recording options', 'خيارات التسجيل')} close={() => configure(false)}>
+            <div className="quick-options">
+              <label className="select-inline">
+                <span>{L('Language')}</span>
+                <select
+                  value={settings.language}
+                  onChange={(e) => updateSettings({ language: e.target.value as Settings['language'] })}
+                >
+                  <option value="auto">{L('Auto (Arabic + English)')}</option>
+                  <option value="ar">{L('Mostly Arabic')}</option>
+                  <option value="en">{L('Mostly English')}</option>
+                </select>
+              </label>
+              <div className="segmented" role="group" aria-label={L('Recording mode')}>
+                <button
+                  type="button"
+                  className={settings.mode === 'hold' ? 'on' : ''}
+                  aria-pressed={settings.mode === 'hold'}
+                  onClick={() => updateSettings({ mode: 'hold' })}
+                  disabled={recording}
+                >
+                  {L('Hold to talk')}
+                </button>
+                <button
+                  type="button"
+                  className={settings.mode === 'toggle' ? 'on' : ''}
+                  aria-pressed={settings.mode === 'toggle'}
+                  onClick={() => updateSettings({ mode: 'toggle' })}
+                  disabled={recording}
+                >
+                  {L('Tap to toggle')}
+                </button>
+              </div>
+            </div>
+
             <div className="chips">
               {features.enhancementAvailable && (
                 <label className="chip">
-                  <input type="checkbox" checked={settings.enhance} onChange={(e) => updateSettings({ enhance: e.target.checked })} />
+                  <input
+                    type="checkbox"
+                    checked={settings.enhance}
+                    onChange={(e) => updateSettings({ enhance: e.target.checked })}
+                  />
                   {L('AI clean-up')}
                 </label>
               )}
               {features.keytermsAvailable && vocabularyCount > 0 && (
-                <label className="chip" title={L('Adds an extra ElevenLabs charge (keyterm prompting). See the Vocabulary page.')}>
+                <label
+                  className="chip"
+                  title={L('Adds an extra ElevenLabs charge (keyterm prompting). See the Vocabulary page.')}
+                >
                   <input
                     type="checkbox"
                     checked={settings.useVocabulary}
@@ -448,135 +694,215 @@ export function DictatePanel({
                 </label>
               )}
             </div>
-          </div>
-        </div>
-      </div>
-
-      {notice && (
-        <div className={`notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
-          <div>{notice.message}</div>
-          {notice.actions && (
-            <div className="notice-actions">
-              {notice.actions.map((a) => (
-                <button key={a.label} type="button" className="btn small" onClick={a.onClick}>
-                  {a.label}
-                </button>
-              ))}
-            </div>
-          )}
-        </div>
-      )}
-
-      <div className="editor-card card">
-        <div className="editor-head">
-          <span className="editor-title">
-            <label htmlFor={handoff?.editorId ?? 'editor'} className="editor-label">
-              {handoff ? handoff.label : 'Your text'}
-            </label>
-            {handoff?.chip}
-          </span>
-          <div className="segmented small" role="group" aria-label={L('Text direction')}>
-            {(['auto', 'rtl', 'ltr'] as const).map((d) => (
+            <button className="solid block" onClick={() => configure(false)}>
+              {ui('Done', 'تم')}
+            </button>
+          </Sheet>
+        )}
+        {handoff?.controls ?? (
+          <p className="info">
+            {ui(
+              'When you stop, audio goes to ElevenLabs for transcription. Playback is temporary on this device.',
+              'عند الإيقاف يُرسل الصوت إلى ElevenLabs للتفريغ. يمكنك الاستماع للمقطع مؤقتًا على هذا الجهاز.',
+            )}
+          </p>
+        )}
+        {clip && !recording && (
+          <div className="panel clip">
+            <div className="row">
+              <h3>
+                <AudioLines size={18} />
+                {ui('Your recording', 'تسجيلك الصوتي')}
+              </h3>
               <button
-                key={d}
-                type="button"
-                className={settings.textDirection === d ? 'on' : ''}
-                aria-pressed={settings.textDirection === d}
-                onClick={() => updateSettings({ textDirection: d })}
-                title={L(d === 'auto' ? 'Each paragraph follows its own language' : d === 'rtl' ? 'Right to left' : 'Left to right')}
-              >
-                {d === 'auto' ? L('Auto') : d.toUpperCase()}
-              </button>
-            ))}
-          </div>
-        </div>
-        <textarea
-          id={handoff?.editorId ?? 'editor'}
-          ref={editorRef}
-          maxLength={handoff?.maxLength}
-          className="editor"
-          dir={settings.textDirection}
-          value={text}
-          placeholder={handoff ? handoff.placeholder : 'Your transcription appears here. You can edit it before copying.'}
-          onChange={(e) => {
-            setText(e.target.value);
-            handoff?.onSource('typed');
-            caretRef.current = e.target.selectionStart;
-          }}
-          onSelect={(e) => {
-            caretRef.current = e.currentTarget.selectionEnd;
-          }}
-          spellCheck
-        />
-        <div className="editor-meta muted">
-          {handoff ? (
-            <span>{handoff.meta}</span>
-          ) : (
-            <span>
-              {wordCount(text)} words · {text.length} characters
-            </span>
-          )}
-          {result && (
-            <span>
-              {L('Last: {language} · {seconds} s', {
-                language: L(languageName(result.languageCode)),
-                seconds: result.durationSeconds.toFixed(1),
-              })}
-              {result.keytermsUsed > 0 ? ` · ${L('{count} vocabulary terms', { count: result.keytermsUsed })}` : ''}
-              {result.enhancement.status === 'applied' ? ` · ${L('AI cleaned')}` : ''}
-            </span>
-          )}
-        </div>
-        <div className="toolbar">
-          {!handoff && (
-            <button type="button" className="btn primary big" onClick={() => void doCopy()} disabled={!text}>
-              {copied ? '✓ Copied' : 'Copy text'}
-            </button>
-          )}
-          {features.enhancementAvailable && (
-            <button type="button" className="btn" onClick={() => void doEnhance()} disabled={!text.trim() || busy}>
-              {L('Improve punctuation (AI)')}
-            </button>
-          )}
-          {undoText !== null && (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => {
-                setText(undoText);
-                setUndoText(null);
-              }}
-            >
-              {L('Undo')}
-            </button>
-          )}
-          {!handoff && (
-            <>
-              <button type="button" className="btn" onClick={download} disabled={!text}>
-                Download .txt
-              </button>
-              <button
-                type="button"
-                className="btn ghost"
+                className="erase-audio"
+                disabled={busy}
                 onClick={() => {
-                  setUndoText(text);
-                  setText('');
-                  caretRef.current = null;
+                  setClip('');
+                  if (notice?.actions) setNotice(null);
                 }}
-                disabled={!text}
               >
-                Clear
+                <Trash2 size={16} />
+                {ui('Delete recording', 'حذف التسجيل')}
               </button>
-            </>
-          )}
-        </div>
-      </div>
+            </div>
+            <audio ref={player} controls controlsList="nodownload" src={clip} />
+            <small>
+              {ui(
+                'Temporary playback on this device. Deleting this clip does not undo transcription.',
+                'استماع مؤقت على الجهاز. حذف المقطع لا يلغي التفريغ.',
+              )}
+            </small>
+          </div>
+        )}
+        {notice && (
+          <div className={`notice ${notice.kind}`} role={notice.kind === 'error' ? 'alert' : 'status'}>
+            <div>{notice.message}</div>
+            {notice.actions && (
+              <div className="notice-actions">
+                {notice.actions.map((a) => (
+                  <button key={a.label} type="button" className="btn small" onClick={a.onClick}>
+                    {a.label}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
-      {!handoff && (
-        <div className="card">
-          <UsageMeter usage={me.usage} />
+        <div className={'panel editor' + (text ? '' : ' blank') + (expanded ? ' expanded' : '')}>
+          <div className="row">
+            <span className="editor-title">
+              <NotebookPen size={20} />
+              <label htmlFor={handoff?.editorId ?? 'editor'} className="editor-label">
+                {handoff ? handoff.label : ui('Your text', 'النص المفرّغ')}
+              </label>
+              {handoff?.chip}
+            </span>
+            <div className="inline">
+              <select
+                className="compact-dir"
+                aria-label={L('Text direction')}
+                value={settings.textDirection}
+                onChange={(e) => updateSettings({ textDirection: e.target.value as Settings['textDirection'] })}
+              >
+                <option value="auto">{L('Auto')}</option>
+                <option value="rtl">RTL</option>
+                <option value="ltr">LTR</option>
+              </select>
+              <div className="segmented small" role="group" aria-label={L('Text direction')}>
+                {(['auto', 'rtl', 'ltr'] as const).map((d) => (
+                  <button
+                    key={d}
+                    type="button"
+                    className={settings.textDirection === d ? 'on' : ''}
+                    aria-pressed={settings.textDirection === d}
+                    onClick={() => updateSettings({ textDirection: d })}
+                    title={L(
+                      d === 'auto'
+                        ? 'Each paragraph follows its own language'
+                        : d === 'rtl'
+                          ? 'Right to left'
+                          : 'Left to right',
+                    )}
+                  >
+                    {d === 'auto' ? L('Auto') : d.toUpperCase()}
+                  </button>
+                ))}
+              </div>
+              <button
+                className="iconbtn"
+                disabled={recording}
+                aria-label={expanded ? ui('Collapse', 'تصغير') : ui('Expand', 'توسيع')}
+                onClick={() => expand(!expanded)}
+              >
+                {expanded ? <Minimize2 size={17} /> : <Maximize2 size={17} />}
+              </button>
+            </div>
+          </div>
+          <textarea
+            id={handoff?.editorId ?? 'editor'}
+            ref={editorRef}
+            maxLength={handoff?.maxLength}
+            className="notes-text"
+            dir={settings.textDirection}
+            value={text}
+            placeholder={
+              handoff
+                ? handoff.placeholder
+                : ui(
+                    'Your transcription appears here. You can edit it before copying.',
+                    'سيظهر النص هنا بعد التفريغ. يمكنك تعديله قبل النسخ.',
+                  )
+            }
+            onChange={(e) => {
+              setText(e.target.value);
+              handoff?.onSource('typed');
+              caretRef.current = e.target.selectionStart;
+            }}
+            onSelect={(e) => {
+              caretRef.current = e.currentTarget.selectionEnd;
+            }}
+            spellCheck
+          />
+          <div className="row meta">
+            {handoff ? (
+              <span>{handoff.meta}</span>
+            ) : (
+              <span>
+                {wordCount(text)} {ui('words', 'كلمات')} · {text.length} {ui('characters', 'حرف')}
+              </span>
+            )}
+            {result && (
+              <span>
+                {L('Last: {language} · {seconds} s', {
+                  language: L(languageName(result.languageCode)),
+                  seconds: result.durationSeconds.toFixed(1),
+                })}
+                {result.keytermsUsed > 0
+                  ? ` · ${L('{count} vocabulary terms', { count: result.keytermsUsed })}`
+                  : ''}
+                {result.enhancement.status === 'applied' ? ` · ${L('AI cleaned')}` : ''}
+              </span>
+            )}
+          </div>
+          <div className="toolbar">
+            {!handoff && (
+              <button type="button" className="btn primary big" onClick={() => void doCopy()} disabled={!text}>
+                {copied ? ui('✓ Copied', 'تم النسخ') : ui('Copy text', 'نسخ النص')}
+              </button>
+            )}
+            {features.enhancementAvailable && text.trim() && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => void doEnhance()}
+                disabled={!text.trim() || working || handoff?.disabled}
+              >
+                {L('Improve punctuation (AI)')}
+              </button>
+            )}
+            {undoText !== null && (
+              <button
+                type="button"
+                className="btn"
+                onClick={() => {
+                  setText(undoText);
+                  setUndoText(null);
+                }}
+              >
+                {L('Undo')}
+              </button>
+            )}
+            {!handoff && (
+              <>
+                <button type="button" className="btn" onClick={download} disabled={!text}>
+                  {ui('Download .txt', 'تنزيل النص')}
+                </button>
+                <button
+                  type="button"
+                  className="btn ghost"
+                  onClick={() => {
+                    setUndoText(text);
+                    setText('');
+                    caretRef.current = null;
+                  }}
+                  disabled={!text}
+                >
+                  {ui('Clear', 'مسح')}
+                </button>
+              </>
+            )}
+          </div>
+          {handoff?.actions}
         </div>
-      )}
+
+        {!handoff && (
+          <div className="card">
+            <UsageMeter usage={me.usage} />
+          </div>
+        )}
+      </div>
     </section>
   );
 }

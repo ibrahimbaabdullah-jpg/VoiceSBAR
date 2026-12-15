@@ -26,7 +26,7 @@ ElevenLabs and OpenAI replaced by a mocked `fetch`:
 
 - sign-in (only the stretched key is sent, never the password), first-run setup, invite links, password mismatch;
 - hold-to-talk end to end (request parameters, insertion, auto-copy, history, usage, microphone released),
-  appending, undo, accidental taps, silent recordings and *Send anyway*, failure with **Retry** re-sending the same
+  appending, undo, tap-to-lock, clip deletion, silent recordings and *Send anyway*, failure with **Retry** re-sending the same
   audio, quota messages, blocked microphone, keyboard shortcut (and not while typing), tap-to-toggle, AI clean-up flag,
   copy fallback when the clipboard is blocked, RTL/LTR switching;
 - vocabulary page validation and saving, history copy and reuse, admin-only tab, invite creation.
@@ -73,6 +73,7 @@ Also check:
 - [ ] Holding the button on a phone does not select text or open a context menu.
 - [ ] Switching tabs or apps while holding the key stops the recording (no stuck recording).
 - [ ] Airplane mode while transcribing shows the offline message and **Retry** works afterwards.
+- [ ] On both Handoff (after consent) and Dictate, tap the lock label, release, speak, stop, replay and delete the clip. Confirm that text remains. Repeat with a quick mic tap and cancel with ×. Check that cancellation sends no audio.
 - [ ] A 5-minute recording stops automatically and is transcribed.
 - [ ] "Keep the microphone ready" makes the first word come through; turning it off releases the microphone indicator.
 - [ ] Add to Home Screen on iOS/Android opens the app full screen.
